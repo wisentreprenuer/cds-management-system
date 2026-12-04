@@ -1,0 +1,182 @@
+// paymentQueryService.js
+
+import { supabase } from '../config/supabase.js';
+import { toKobo, fromKobo } from '../utils/money.js';
+
+export async function getMemberFinancialSummary({ groupId, stateCode }) {
+  if (!groupId || !stateCode?.trim()) {
+    throw new Error('Group ID and State Code are required.');
+  }
+
+  const normalizedStateCode = stateCode.trim().toUpperCase();
+
+  // 1. Find the member.
+  const { data: member, error: memberError } = await supabase
+    .from('members')
+    .select('id, state_code')
+    .eq('state_code', normalizedStateCode)
+    .maybeSingle();
+
+  if (memberError) throw memberError;
+  if (!member) throw new Error('Corp Member not found.');
+
+  // 2. Find the member's CDS membership.
+  const { data: memberships, error: membershipError } = await supabase
+    .from('memberships')
+    .select('id, cds_group_id, status, joined_on, left_on')
+    .eq('member_id', member.id)
+    .eq('cds_group_id', groupId)
+    .order('joined_on', { ascending: false });
+
+  if (membershipError) throw membershipError;
+
+  if (!memberships || memberships.length === 0) {
+    throw new Error('Member does not belong to this CDS group.');
+  }
+
+  // Prefer the active membership.
+  // Otherwise, use the most recently created historical membership.
+  const membership = memberships.find((item) => item.status === 'active') ?? memberships[0];
+
+  // 3. Retrieve the member's obligations.
+  const { data: obligations, error: obligationError } = await supabase
+    .from('payment_obligations')
+    .select(
+      `
+            id,
+            due_id,
+            billing_period,
+            amount_due,
+            amount_waived,
+            due_date,
+            dues (
+                name,
+                due_type
+            )
+        `
+    )
+    .eq('membership_id', membership.id)
+    .order('billing_period', { ascending: true, nullsFirst: false });
+
+  if (obligationError) throw obligationError;
+
+  const obligationIds = obligations.map((item) => item.id);
+
+  // 4. Retrieve allocations against those obligations.
+  let allocations = [];
+
+  if (obligationIds.length > 0) {
+    const { data, error } = await supabase
+      .from('payment_allocations')
+      .select(
+        `
+                id,
+                obligation_id,
+                payment_id,
+                amount_allocated,
+                payments (
+                    received_at,
+                    reference
+                )
+            `
+      )
+      .in('obligation_id', obligationIds);
+
+    if (error) throw error;
+
+    allocations = data;
+  }
+
+  // 5. Calculate obligation balances using integer kobo.
+  const obligationSummary = obligations.map((obligation) => {
+    const relatedAllocations = allocations.filter(
+      (allocation) => allocation.obligation_id === obligation.id
+    );
+
+    const amountPaidKobo = relatedAllocations.reduce(
+      (total, allocation) => total + toKobo(allocation.amount_allocated),
+      0n
+    );
+
+    const amountDueKobo = toKobo(obligation.amount_due);
+    const amountWaivedKobo = toKobo(obligation.amount_waived);
+
+    const outstandingKobo = amountDueKobo - amountPaidKobo - amountWaivedKobo;
+
+    let status;
+
+    if (outstandingKobo === 0n) {
+      status = amountPaidKobo === 0n ? 'waived' : 'paid';
+    } else if (amountPaidKobo > 0n) {
+      status = 'partially_paid';
+    } else {
+      status = 'unpaid';
+    }
+
+    return {
+      id: obligation.id,
+      dueName: obligation.dues.name,
+      dueType: obligation.dues.due_type,
+      billingPeriod: obligation.billing_period,
+      dueDate: obligation.due_date,
+      amountDue: fromKobo(amountDueKobo),
+      amountPaid: fromKobo(amountPaidKobo),
+      amountWaived: fromKobo(amountWaivedKobo),
+      outstandingBalance: fromKobo(outstandingKobo),
+      status,
+    };
+  });
+
+  // 6. Retrieve the member's payments.
+  const { data: payments, error: paymentError } = await supabase
+    .from('payments')
+    .select(
+      `
+            id,
+            amount_received,
+            payment_method,
+            reference,
+            notes,
+            received_at
+        `
+    )
+    .eq('membership_id', membership.id)
+    .order('received_at', { ascending: false });
+
+  if (paymentError) throw paymentError;
+
+  // 7. Calculate unapplied credit for each payment.
+  const paymentSummary = payments.map((payment) => {
+    const paymentAllocations = allocations.filter(
+      (allocation) => allocation.payment_id === payment.id
+    );
+
+    const allocatedKobo = paymentAllocations.reduce(
+      (total, allocation) => total + toKobo(allocation.amount_allocated),
+      0n
+    );
+
+    const receivedKobo = toKobo(payment.amount_received);
+    const creditKobo = receivedKobo - allocatedKobo;
+
+    return {
+      id: payment.id,
+      amountReceived: fromKobo(receivedKobo),
+      paymentMethod: payment.payment_method,
+      reference: payment.reference,
+      notes: payment.notes,
+      receivedAt: payment.received_at,
+      allocatedAmount: fromKobo(allocatedKobo),
+      unappliedCredit: fromKobo(creditKobo),
+    };
+  });
+
+  return {
+    member: {
+      stateCode: member.state_code,
+      membershipStatus: membership.status,
+    },
+    obligations: obligationSummary,
+    payments: paymentSummary,
+  };
+}

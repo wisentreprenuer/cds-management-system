@@ -1,0 +1,62 @@
+// memberQueryController.js
+
+import { getGroupMembers } from '../services/memberQueryService.js';
+
+const allowedStatuses = ['active', 'inactive', 'completed', 'withdrawn', 'relocated'];
+
+export async function getGroupMembersController(req, res, next) {
+  try {
+    const { groupId } = req.params;
+    const { page = '1', limit = '20', status, search } = req.query;
+
+    const parsedPage = Number(page);
+    const parsedLimit = Number(limit);
+
+    // Validate pagination
+    if (
+      !Number.isInteger(parsedPage) ||
+      parsedPage < 1 ||
+      !Number.isInteger(parsedLimit) ||
+      parsedLimit < 1 ||
+      parsedLimit > 100
+    ) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Page must be a positive integer and limit must be between 1 and 100.',
+      });
+    }
+
+    // Validate membership status
+    if (status && !allowedStatuses.includes(status)) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Invalid membership status.',
+        allowedStatuses,
+      });
+    }
+
+    // Validate search
+    if (search !== undefined && (typeof search !== 'string' || search.trim().length > 100)) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Search must be a string containing at most 100 characters.',
+      });
+    }
+
+    const result = await getGroupMembers({
+      groupId,
+      page: parsedPage,
+      limit: parsedLimit,
+      status,
+      search: search?.trim(),
+    });
+
+    return res.status(200).json({
+      status: 'success',
+      message: 'Group members retrieved successfully.',
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+}

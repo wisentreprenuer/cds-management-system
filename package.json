@@ -1,0 +1,13 @@
+{
+  "name": "cds-management-system",
+  "version": "1.0.0",
+  "private": true,
+  "description": "CDS Management System monorepo",
+  "scripts": {
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "prettier": "^3.10.2"
+  }
+}
