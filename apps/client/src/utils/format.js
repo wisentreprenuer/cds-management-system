@@ -1,0 +1,48 @@
+export function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function formatNaira(amount) {
+  const num = Number(amount ?? 0);
+  if (!Number.isFinite(num)) return '₦0.00';
+  return `₦${num.toLocaleString('en-NG', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+export function formatDate(value) {
+  if (!value) return '—';
+  const str = String(value).slice(0, 10);
+  return str;
+}
+
+export function formatMonthLabel(billingPeriod) {
+  if (!billingPeriod) return '—';
+  const [year, month] = String(billingPeriod).split('-');
+  if (!year || !month) return billingPeriod;
+  const date = new Date(Date.UTC(Number(year), Number(month) - 1, 1));
+  return date.toLocaleDateString('en-NG', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+
+export function statusBadge(status) {
+  const map = {
+    active: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20',
+    paid: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20',
+    partially_paid: 'bg-amber-50 text-amber-700 ring-amber-600/20',
+    unpaid: 'bg-rose-50 text-rose-700 ring-rose-600/20',
+    waived: 'bg-sky-50 text-sky-700 ring-sky-600/20',
+    relocated: 'bg-slate-100 text-slate-700 ring-slate-500/20',
+    completed: 'bg-indigo-50 text-indigo-700 ring-indigo-600/20',
+    inactive: 'bg-slate-100 text-slate-600 ring-slate-500/20',
+    withdrawn: 'bg-rose-50 text-rose-700 ring-rose-600/20',
+  };
+  const cls = map[status] || 'bg-slate-100 text-slate-700 ring-slate-500/20';
+  const label = String(status || 'unknown').replace(/_/g, ' ');
+  return `<span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ring-1 ring-inset ${cls}">${escapeHtml(label)}</span>`;
+}

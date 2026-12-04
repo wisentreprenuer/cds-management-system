@@ -1,0 +1,159 @@
+import { supabase } from '../config/supabase.js';
+
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+
+let onUnauthorizedCallback = null;
+
+export function setUnauthorizedHandler(handler) {
+  onUnauthorizedCallback = handler;
+}
+
+export async function apiRequest(path, { method = 'GET', body, auth = true } = {}) {
+  const headers = {
+    Accept: 'application/json',
+  };
+
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+
+  if (auth && supabase) {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+
+    if (session?.access_token) {
+      headers.Authorization = `Bearer ${session.access_token}`;
+    }
+  }
+
+  const response = await fetch(`${API_BASE}${path}`, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+
+  let payload = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+
+  if (response.status === 401 && auth && typeof onUnauthorizedCallback === 'function') {
+    onUnauthorizedCallback();
+  }
+
+  if (!response.ok) {
+    const message = payload?.message || `Request failed (${response.status})`;
+    const error = new Error(message);
+    error.status = response.status;
+    error.payload = payload;
+    throw error;
+  }
+
+  return payload;
+}
+
+export const api = {
+  // Public
+  publicLookup: (body) => apiRequest('/api/members/lookup', { method: 'POST', body, auth: false }),
+  getStates: () => apiRequest('/api/geography/states', { auth: false }),
+  getLgas: (stateId) => apiRequest(`/api/geography/states/${stateId}/lgas`, { auth: false }),
+  getGroupsByLga: (lgaId) => apiRequest(`/api/geography/lgas/${lgaId}/groups`, { auth: false }),
+
+  // Auth context
+  getMyGroups: () => apiRequest('/api/auth/groups'),
+
+  // Dashboard & Analytics
+  getDashboard: (groupId, month) =>
+    apiRequest(
+      `/api/groups/${groupId}/analytics/dashboard${month ? `?month=${encodeURIComponent(month)}` : ''}`
+    ),
+  getMonthlyAnalytics: (groupId, { month, status, page = 1, limit = 20 }) => {
+    const params = new URLSearchParams({ month, page: String(page), limit: String(limit) });
+    if (status) params.set('status', status);
+    return apiRequest(`/api/groups/${groupId}/analytics/monthly-dues?${params.toString()}`);
+  },
+
+  // Members
+  getMembers: (groupId, { page = 1, limit = 20, status = '', search = '' } = {}) => {
+    const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+    if (status) params.set('status', status);
+    if (search) params.set('search', search);
+    return apiRequest(`/api/groups/${groupId}/members?${params.toString()}`);
+  },
+  getMemberDetails: (groupId, membershipId) =>
+    apiRequest(`/api/groups/${groupId}/members/${membershipId}`),
+  registerMember: (groupId, body) =>
+    apiRequest(`/api/groups/${groupId}/members`, { method: 'POST', body }),
+  updateMember: (groupId, membershipId, body) =>
+    apiRequest(`/api/groups/${groupId}/members/${membershipId}`, { method: 'PATCH', body }),
+  relocateMember: (groupId, membershipId, relocationDate) =>
+    apiRequest(`/api/groups/${groupId}/members/${membershipId}/relocate`, {
+      method: 'PATCH',
+      body: { relocationDate },
+    }),
+  getMemberFinancialSummary: (groupId, stateCode) =>
+    apiRequest(`/api/groups/${groupId}/members/${encodeURIComponent(stateCode)}/financial-summary`),
+
+  // Monthly Dues Config
+  getMonthlyDueConfig: (groupId) => apiRequest(`/api/groups/${groupId}/monthly-dues/config`),
+  addMonthlyDueRate: (groupId, body) =>
+    apiRequest(`/api/groups/${groupId}/monthly-dues/rate`, { method: 'POST', body }),
+  generateMonthlyObligations: (groupId, month) =>
+    apiRequest(`/api/groups/${groupId}/monthly-dues/generate`, {
+      method: 'POST',
+      body: { month },
+    }),
+
+  // Custom Dues
+  getCustomDues: (groupId) => apiRequest(`/api/groups/${groupId}/dues`),
+  getCustomDueDetails: (groupId, dueId) => apiRequest(`/api/groups/${groupId}/dues/${dueId}`),
+  createCustomDue: (groupId, body) =>
+    apiRequest(`/api/groups/${groupId}/dues`, { method: 'POST', body }),
+
+  // Payments & Allocations
+  getPayments: (
+    groupId,
+    { page = 1, limit = 20, stateCode = '', hasUnappliedCredit = false } = {}
+  ) => {
+    const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+    if (stateCode) params.set('stateCode', stateCode);
+    if (hasUnappliedCredit) params.set('hasUnappliedCredit', 'true');
+    return apiRequest(`/api/groups/${groupId}/payments?${params.toString()}`);
+  },
+  recordPayment: (groupId, body) =>
+    apiRequest(`/api/groups/${groupId}/payments`, { method: 'POST', body }),
+  allocatePayment: (groupId, paymentId, body) =>
+    apiRequest(`/api/groups/${groupId}/payments/${paymentId}/allocations`, {
+      method: 'POST',
+      body,
+    }),
+
+  // AI Bulk Payments
+  aiParseBulkPayments: (groupId, body) =>
+    apiRequest(`/api/groups/${groupId}/payments/ai-parse`, { method: 'POST', body }),
+  aiExecuteBulkPayments: (groupId, items) =>
+    apiRequest(`/api/groups/${groupId}/payments/ai-execute`, {
+      method: 'POST',
+      body: { items },
+    }),
+
+  // Leadership, Admins & Audit Logs
+  getLeadership: (groupId) => apiRequest(`/api/groups/${groupId}/leadership`),
+  assignLeadership: (groupId, body) =>
+    apiRequest(`/api/groups/${groupId}/leadership`, { method: 'POST', body }),
+  endLeadership: (groupId, assignmentId, endsOn) =>
+    apiRequest(`/api/groups/${groupId}/leadership/${assignmentId}/end`, {
+      method: 'PATCH',
+      body: { endsOn },
+    }),
+  getAdmins: (groupId) => apiRequest(`/api/groups/${groupId}/admins`),
+  grantAdmin: (groupId, body) =>
+    apiRequest(`/api/groups/${groupId}/admins`, { method: 'POST', body }),
+  revokeAdmin: (groupId, adminId) =>
+    apiRequest(`/api/groups/${groupId}/admins/${adminId}/revoke`, { method: 'PATCH' }),
+  getAuditLogs: (groupId, { page = 1, limit = 25 } = {}) =>
+    apiRequest(`/api/groups/${groupId}/audit-logs?page=${page}&limit=${limit}`),
+};

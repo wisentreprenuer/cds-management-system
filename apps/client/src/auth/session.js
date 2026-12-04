@@ -1,0 +1,140 @@
+import { supabase, isSupabaseConfigured } from '../config/supabase.js';
+import { api, setUnauthorizedHandler } from '../api/client.js';
+
+const STORAGE_GROUP_KEY = 'cds_selected_group_id';
+
+export const authState = {
+  initialized: false,
+  user: null,
+  profile: null,
+  groups: [],
+  selectedGroupId: localStorage.getItem(STORAGE_GROUP_KEY) || null,
+  error: null,
+};
+
+const listeners = new Set();
+
+export function subscribeAuth(listener) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function notify() {
+  for (const listener of listeners) {
+    listener(authState);
+  }
+}
+
+export function getSelectedGroup() {
+  if (!authState.groups.length) return null;
+  const match = authState.groups.find((g) => g.groupId === authState.selectedGroupId);
+  return match || authState.groups[0];
+}
+
+export function setSelectedGroupId(groupId) {
+  authState.selectedGroupId = groupId;
+  if (groupId) {
+    localStorage.setItem(STORAGE_GROUP_KEY, groupId);
+  } else {
+    localStorage.removeItem(STORAGE_GROUP_KEY);
+  }
+  notify();
+}
+
+export async function refreshAdminContext() {
+  if (!authState.user) {
+    authState.profile = null;
+    authState.groups = [];
+    return;
+  }
+
+  try {
+    const res = await api.getMyGroups();
+    authState.profile = res.data.profile;
+    authState.groups = res.data.groups || [];
+    if (
+      authState.groups.length > 0 &&
+      !authState.groups.some((g) => g.groupId === authState.selectedGroupId)
+    ) {
+      authState.selectedGroupId = authState.groups[0].groupId;
+      localStorage.setItem(STORAGE_GROUP_KEY, authState.selectedGroupId);
+    }
+    authState.error = null;
+  } catch (err) {
+    authState.error = err.message;
+    authState.groups = [];
+  }
+}
+
+export async function initAuth() {
+  setUnauthorizedHandler(async () => {
+    if (supabase) {
+      await supabase.auth.signOut();
+    }
+    authState.user = null;
+    authState.profile = null;
+    authState.groups = [];
+    notify();
+    if (!window.location.hash.startsWith('#/lookup')) {
+      window.location.hash = '#/login';
+    }
+  });
+
+  if (!isSupabaseConfigured || !supabase) {
+    authState.initialized = true;
+    notify();
+    return;
+  }
+
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+
+  authState.user = session?.user ?? null;
+  if (authState.user) {
+    await refreshAdminContext();
+  }
+  authState.initialized = true;
+  notify();
+
+  supabase.auth.onAuthStateChange(async (_event, nextSession) => {
+    const prevUserId = authState.user?.id || null;
+    const nextUserId = nextSession?.user?.id || null;
+    authState.user = nextSession?.user ?? null;
+
+    if (nextUserId && nextUserId !== prevUserId) {
+      await refreshAdminContext();
+    } else if (!nextUserId) {
+      authState.profile = null;
+      authState.groups = [];
+    }
+    notify();
+  });
+}
+
+export async function signIn(email, password) {
+  if (!supabase) {
+    throw new Error(
+      'Supabase client is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in apps/client/.env.'
+    );
+  }
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email: email.trim(),
+    password,
+  });
+  if (error) throw error;
+  authState.user = data.user;
+  await refreshAdminContext();
+  notify();
+  return data;
+}
+
+export async function signOut() {
+  if (supabase) {
+    await supabase.auth.signOut();
+  }
+  authState.user = null;
+  authState.profile = null;
+  authState.groups = [];
+  notify();
+}

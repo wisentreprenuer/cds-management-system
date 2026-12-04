@@ -1,1 +1,19 @@
 @import 'tailwindcss';
+
+@layer base {
+  input:user-invalid,
+  select:user-invalid,
+  textarea:user-invalid {
+    border-color: rgb(225 29 72);
+  }
+
+  :focus-visible {
+    outline: 2px solid rgb(15 118 110);
+    outline-offset: 2px;
+  }
+}
+
+.table-wrapper {
+  overflow-x: auto;
+  max-inline-size: 100%;
+}

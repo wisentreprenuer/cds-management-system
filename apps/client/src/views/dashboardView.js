@@ -1,0 +1,81 @@
+import { api } from '../api/client.js';
+import { escapeHtml, formatDate, formatNaira } from '../utils/format.js';
+import { renderEmpty, renderError, renderKpiCard, renderLoading } from '../components/ui.js';
+
+export async function renderDashboardView(container, group) {
+  container.innerHTML = renderLoading('Loading dashboard summary...');
+
+  try {
+    const res = await api.getDashboard(group.groupId);
+    const data = res.data;
+    const monthly = data.monthlyPerformance.financials;
+    const overall = data.overallFinancials;
+
+    container.innerHTML = `
+      <div class="space-y-6">
+        <div class="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 class="text-xl font-bold text-slate-900">Group Dashboard</h2>
+            <p class="text-sm text-slate-600">${escapeHtml(group.groupName)} &middot; Current month: ${escapeHtml(data.currentMonth)}</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <a href="#/payments" class="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800">Record Payment</a>
+            <a href="#/members" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Manage Members</a>
+          </div>
+        </div>
+
+        <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          ${renderKpiCard({ label: 'Active Members', value: String(data.activeMembers), hint: `${data.membersWithOutstandingDues} member(s) with outstanding balance` })}
+          ${renderKpiCard({ label: `Monthly Expected (${data.currentMonth})`, value: formatNaira(monthly.expectedAmount), hint: `Waived: ${formatNaira(monthly.waivedAmount)}` })}
+          ${renderKpiCard({ label: `Monthly Collected (${data.currentMonth})`, value: formatNaira(monthly.collectedAmount), accent: 'text-emerald-700', hint: `Collection rate: ${monthly.collectionRate}%` })}
+          ${renderKpiCard({ label: 'Total Group Outstanding', value: formatNaira(overall.totalOutstanding), accent: Number(overall.totalOutstanding) > 0 ? 'text-rose-700' : 'text-emerald-700', hint: `Overall collected: ${formatNaira(overall.totalAmountCollected)}` })}
+        </div>
+
+        <div class="rounded-xl border border-slate-200 bg-white shadow-xs">
+          <div class="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+            <h3 class="text-base font-semibold text-slate-900">Recent Payment Activity</h3>
+            <a href="#/payments" class="text-sm font-medium text-teal-700 hover:text-teal-800">View all</a>
+          </div>
+          ${
+            data.recentPayments.length === 0
+              ? `<div class="p-6">${renderEmpty('No payments recorded yet.')}</div>`
+              : `
+                <div tabindex="0" role="region" aria-label="Recent payments" class="table-wrapper">
+                  <table class="min-w-full divide-y divide-slate-200 text-left text-sm">
+                    <thead class="bg-slate-50 text-xs font-semibold uppercase text-slate-600">
+                      <tr>
+                        <th scope="col" class="px-4 py-3">Member</th>
+                        <th scope="col" class="px-4 py-3">State Code</th>
+                        <th scope="col" class="px-4 py-3">Amount</th>
+                        <th scope="col" class="px-4 py-3">Method</th>
+                        <th scope="col" class="px-4 py-3">Reference</th>
+                        <th scope="col" class="px-4 py-3">Received</th>
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100 bg-white">
+                      ${data.recentPayments
+                        .map(
+                          (p) => `
+                        <tr>
+                          <td class="px-4 py-3 font-medium text-slate-900">${escapeHtml(p.fullName)}</td>
+                          <td class="px-4 py-3 text-slate-600">${escapeHtml(p.stateCode)}</td>
+                          <td class="px-4 py-3 font-semibold text-emerald-700">${escapeHtml(formatNaira(p.amountReceived))}</td>
+                          <td class="px-4 py-3 capitalize text-slate-600">${escapeHtml(String(p.paymentMethod || '').replace(/_/g, ' '))}</td>
+                          <td class="px-4 py-3 text-slate-500">${escapeHtml(p.reference || '—')}</td>
+                          <td class="px-4 py-3 text-slate-500">${escapeHtml(formatDate(p.receivedAt))}</td>
+                        </tr>
+                      `
+                        )
+                        .join('')}
+                    </tbody>
+                  </table>
+                </div>
+              `
+          }
+        </div>
+      </div>
+    `;
+  } catch (error) {
+    container.innerHTML = renderError(error.message);
+  }
+}
