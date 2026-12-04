@@ -11,21 +11,40 @@ import geographyRoutes from './routes/geographyRoutes.js';
 import memberRoutes from './routes/memberRoutes.js';
 import publicMemberRoutes from './routes/publicMemberRoutes.js';
 import customDueRoutes from './routes/customDueRoutes.js';
-
+import authRoutes from './routes/authRoutes.js';
+import monthlyDueRoutes from './routes/monthlyDueRoutes.js';
+import governanceRoutes from './routes/governanceRoutes.js';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+app.set('trust proxy', 1);
 
-app.use(cors());
-app.use(express.json());
+const allowedOrigins = process.env.CORS_ORIGIN
+  ? process.env.CORS_ORIGIN.split(',')
+      .map((origin) => origin.trim())
+      .filter(Boolean)
+  : null;
+
+app.use(
+  cors(
+    allowedOrigins
+      ? {
+          origin: allowedOrigins,
+          credentials: true,
+        }
+      : undefined
+  )
+);
+app.use(express.json({ limit: '1mb' }));
 app.use('/api', paymentRoutes);
 app.use('/api/geography', geographyRoutes);
 app.use('/api', memberRoutes);
 app.use('/api', publicMemberRoutes);
 app.use('/api', customDueRoutes);
-
-
+app.use('/api', authRoutes);
+app.use('/api', monthlyDueRoutes);
+app.use('/api', governanceRoutes);
 
 app.get('/api', (req, res) => {
   res.json({
@@ -78,6 +97,39 @@ app.get(
     });
   }
 );
+
+app.use('/api', (req, res) => {
+  res.status(404).json({
+    status: 'error',
+    message: 'API endpoint not found.',
+  });
+});
+
+app.use((err, req, res, next) => {
+  console.error('Unhandled API error:', err);
+
+  if (err?.type === 'entity.parse.failed') {
+    return res.status(400).json({
+      status: 'error',
+      message: 'Invalid JSON request body.',
+    });
+  }
+
+  const statusCode =
+    err?.statusCode ||
+    (err?.code === '23505' ? 409 : err?.code === 'P0001' || err?.code === '22P02' ? 400 : 500);
+
+  const isProduction = process.env.NODE_ENV === 'production';
+  const safeMessage =
+    statusCode >= 500 && isProduction
+      ? 'An unexpected internal server error occurred.'
+      : err?.message || 'An unexpected error occurred.';
+
+  return res.status(statusCode).json({
+    status: 'error',
+    message: safeMessage,
+  });
+});
 
 app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);

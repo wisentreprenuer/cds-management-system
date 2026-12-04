@@ -1,0 +1,68 @@
+import {
+  parseBulkPayments,
+  executeApprovedBulkPayments,
+} from '../services/aiBulkPaymentService.js';
+
+export async function aiParseBulkPaymentController(req, res, next) {
+  try {
+    const { groupId } = req.params;
+    const { text, provider, paymentMethod = 'bank_transfer' } = req.body;
+
+    if (typeof text !== 'string' || !text.trim()) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Payment text is required for parsing.',
+      });
+    }
+
+    if (text.length > 5000) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Payment text must be 5000 characters or fewer.',
+      });
+    }
+
+    const preview = await parseBulkPayments({
+      groupId,
+      text: text.trim(),
+      provider,
+      paymentMethod,
+    });
+
+    return res.status(200).json({
+      status: 'success',
+      message: 'Payment text parsed and validated. Review before approving execution.',
+      data: preview,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function aiExecuteBulkPaymentController(req, res, next) {
+  try {
+    const { groupId } = req.params;
+    const { items } = req.body;
+
+    if (!Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Provide a non-empty array of approved payment items.',
+      });
+    }
+
+    const result = await executeApprovedBulkPayments({
+      groupId,
+      items,
+      recordedBy: req.user.id,
+    });
+
+    return res.status(200).json({
+      status: 'success',
+      message: `Bulk payment execution completed (${result.succeededCount} succeeded, ${result.failedCount} failed).`,
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+}

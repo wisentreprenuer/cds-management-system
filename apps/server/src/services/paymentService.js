@@ -1,25 +1,5 @@
 import { supabase } from '../config/supabase.js';
-
-// Convert naira into integer kobo.
-function toKobo(value, fieldName) {
-  const amount = String(value).trim();
-
-  if (!/^\d{1,10}(\.\d{1,2})?$/.test(amount)) {
-    throw new Error(`${fieldName} must be a valid amount with up to 2 decimal places.`);
-  }
-
-  const [naira, kobo = ''] = amount.split('.');
-
-  return BigInt(naira) * 100n + BigInt(kobo.padEnd(2, '0'));
-}
-
-// Convert integer kobo back into a decimal string.
-function fromKobo(kobo) {
-  const naira = kobo / 100n;
-  const remainingKobo = String(kobo % 100n).padStart(2, '0');
-
-  return `${naira}.${remainingKobo}`;
-}
+import { toKobo, fromKobo } from '../utils/money.js';
 
 export async function recordPayment({
   groupId,
@@ -68,18 +48,20 @@ export async function recordPayment({
   }
 
   // 5. Verify membership in the specified group.
-  const { data: membership, error: membershipError } = await supabase
+  const { data: memberships, error: membershipError } = await supabase
     .from('memberships')
-    .select('id, cds_group_id, status')
+    .select('id, cds_group_id, status, joined_on')
     .eq('member_id', member.id)
     .eq('cds_group_id', groupId)
-    .maybeSingle();
+    .order('joined_on', { ascending: false });
 
   if (membershipError) throw membershipError;
 
-  if (!membership) {
+  if (!memberships || memberships.length === 0) {
     throw new Error('Member does not belong to this CDS group.');
   }
+
+  const membership = memberships.find((item) => item.status === 'active') ?? memberships[0];
 
   // 6. Validate allocation structure.
   const obligationIds = allocations.map((allocation) => allocation.obligationId);
@@ -117,7 +99,7 @@ export async function recordPayment({
   if (normalizedAllocations.length > 0) {
     const { data: obligations, error: obligationError } = await supabase
       .from('payment_obligations')
-      .select('id, membership_id, amount_due')
+      .select('id, membership_id, amount_due, amount_waived')
       .eq('membership_id', membership.id)
       .in('id', obligationIds);
 
@@ -142,7 +124,9 @@ export async function recordPayment({
         .filter((item) => item.obligation_id === obligation.id)
         .reduce((total, item) => total + toKobo(item.amount_allocated, 'Existing allocation'), 0n);
 
-      const outstandingKobo = toKobo(obligation.amount_due, 'Obligation amount') - alreadyPaidKobo;
+      const waivedKobo = toKobo(obligation.amount_waived ?? 0, 'Waived amount');
+      const outstandingKobo =
+        toKobo(obligation.amount_due, 'Obligation amount') - alreadyPaidKobo - waivedKobo;
 
       if (allocation.amountKobo > outstandingKobo) {
         throw new Error(`Allocation exceeds outstanding balance for obligation ${obligation.id}.`);

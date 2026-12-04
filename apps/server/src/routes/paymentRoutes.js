@@ -10,9 +10,20 @@ import { authorizeGroupRole } from '../middleware/authorizeGroupRole.js';
 
 import { createPaymentAllocation } from '../controllers/paymentAllocationController.js';
 
-import { getFinancialSummary } from '../controllers/paymentQueryController.js';
+import {
+  getFinancialSummary,
+  getGroupPaymentsController,
+} from '../controllers/paymentQueryController.js';
 
-import { getMonthlyDuesAnalyticsController } from '../controllers/monthlyDuesAnalyticsController.js';
+import {
+  getMonthlyDuesAnalyticsController,
+  getGroupDashboardSummaryController,
+} from '../controllers/monthlyDuesAnalyticsController.js';
+
+import {
+  aiParseBulkPaymentController,
+  aiExecuteBulkPaymentController,
+} from '../controllers/aiBulkPaymentController.js';
 
 const router = Router();
 
@@ -31,6 +42,13 @@ router.post(
 );
 
 router.get(
+  '/groups/:groupId/payments',
+  authenticateUser,
+  authorizeGroupRole('owner', 'admin', 'treasurer', 'payment_recorder', 'viewer'),
+  getGroupPaymentsController
+);
+
+router.get(
   '/groups/:groupId/members/:stateCode/financial-summary',
   authenticateUser,
   authorizeGroupRole('owner', 'admin', 'treasurer', 'payment_recorder', 'viewer'),
@@ -42,6 +60,27 @@ router.get(
   authenticateUser,
   authorizeGroupRole('owner', 'admin', 'treasurer', 'payment_recorder', 'viewer'),
   getMonthlyDuesAnalyticsController
+);
+
+router.get(
+  '/groups/:groupId/analytics/dashboard',
+  authenticateUser,
+  authorizeGroupRole('owner', 'admin', 'treasurer', 'payment_recorder', 'viewer'),
+  getGroupDashboardSummaryController
+);
+
+router.post(
+  '/groups/:groupId/payments/ai-parse',
+  authenticateUser,
+  authorizeGroupRole('owner', 'admin', 'treasurer', 'payment_recorder'),
+  aiParseBulkPaymentController
+);
+
+router.post(
+  '/groups/:groupId/payments/ai-execute',
+  authenticateUser,
+  authorizeGroupRole('owner', 'admin', 'treasurer', 'payment_recorder'),
+  aiExecuteBulkPaymentController
 );
 
 export default router;

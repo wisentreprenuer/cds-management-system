@@ -3,7 +3,7 @@ import { toKobo, fromKobo } from '../utils/money.js';
 
 export async function getMonthlyDuesAnalytics({ groupId, month, status, page = 1, limit = 20 }) {
   // Status of members with dues obligation
-  const allowedStatuses = ['paid', 'partially_paid', 'unpaid'];
+  const allowedStatuses = ['paid', 'partially_paid', 'unpaid', 'waived'];
 
   // Validate Status
   if (status && !allowedStatuses.includes(status)) {
@@ -41,6 +41,7 @@ export async function getMonthlyDuesAnalytics({ groupId, month, status, page = 1
                 id,
                 membership_id,
                 amount_due,
+                amount_waived,
                 dues!inner (
                     due_type
                 ),
@@ -77,23 +78,33 @@ export async function getMonthlyDuesAnalytics({ groupId, month, status, page = 1
   // 4. Calculate financial totals and member compliance.
   let expectedKobo = 0n;
   let collectedKobo = 0n;
+  let waivedKobo = 0n;
 
   let fullyPaidMembers = 0;
   let partiallyPaidMembers = 0;
   let unpaidMembers = 0;
+  let waivedMembers = 0;
 
   for (const obligation of obligations) {
     const amountDueKobo = toKobo(obligation.amount_due);
+    const amountWaivedKobo = toKobo(obligation.amount_waived ?? 0);
 
     const amountPaidKobo = allocations
       .filter((item) => item.obligation_id === obligation.id)
       .reduce((total, item) => total + toKobo(item.amount_allocated), 0n);
 
+    const obligationOutstandingKobo = amountDueKobo - amountPaidKobo - amountWaivedKobo;
+
     expectedKobo += amountDueKobo;
     collectedKobo += amountPaidKobo;
+    waivedKobo += amountWaivedKobo;
 
-    if (amountPaidKobo === amountDueKobo) {
-      fullyPaidMembers++;
+    if (obligationOutstandingKobo <= 0n) {
+      if (amountPaidKobo === 0n) {
+        waivedMembers++;
+      } else {
+        fullyPaidMembers++;
+      }
     } else if (amountPaidKobo > 0n) {
       partiallyPaidMembers++;
     } else {
@@ -102,9 +113,10 @@ export async function getMonthlyDuesAnalytics({ groupId, month, status, page = 1
   }
 
   // 5. Calculate outstanding balance.
-  const outstandingKobo = expectedKobo - collectedKobo;
+  const netExpectedKobo = expectedKobo - waivedKobo;
+  const outstandingKobo = netExpectedKobo - collectedKobo;
   const collectionRate =
-    expectedKobo === 0n ? 0 : Number((collectedKobo * 10000n) / expectedKobo) / 100;
+    netExpectedKobo <= 0n ? 0 : Number((collectedKobo * 10000n) / netExpectedKobo) / 100;
 
   // 6. Calculate compliance percentages.
   const eligibleMembers = obligations.length;
@@ -118,19 +130,30 @@ export async function getMonthlyDuesAnalytics({ groupId, month, status, page = 1
   // Member Breakdown
   const memberBreakdown = obligations.map((obligation) => {
     const amountDueKobo = toKobo(obligation.amount_due);
+    const amountWaivedKobo = toKobo(obligation.amount_waived ?? 0);
 
     const amountPaidKobo = allocations
       .filter((item) => item.obligation_id === obligation.id)
       .reduce((total, item) => total + toKobo(item.amount_allocated), 0n);
 
-    const outstandingKobo = amountDueKobo - amountPaidKobo;
+    const itemOutstandingKobo = amountDueKobo - amountPaidKobo - amountWaivedKobo;
+
+    let obligationStatus;
+    if (itemOutstandingKobo <= 0n) {
+      obligationStatus = amountPaidKobo === 0n ? 'waived' : 'paid';
+    } else if (amountPaidKobo > 0n) {
+      obligationStatus = 'partially_paid';
+    } else {
+      obligationStatus = 'unpaid';
+    }
 
     return {
       stateCode: obligation.memberships.members.state_code,
       amountDue: fromKobo(amountDueKobo),
       amountPaid: fromKobo(amountPaidKobo),
-      outstandingBalance: fromKobo(outstandingKobo),
-      status: outstandingKobo === 0n ? 'paid' : amountPaidKobo > 0n ? 'partially_paid' : 'unpaid',
+      amountWaived: fromKobo(amountWaivedKobo),
+      outstandingBalance: fromKobo(itemOutstandingKobo < 0n ? 0n : itemOutstandingKobo),
+      status: obligationStatus,
     };
   });
 
@@ -162,8 +185,9 @@ export async function getMonthlyDuesAnalytics({ groupId, month, status, page = 1
 
     financials: {
       expectedAmount: fromKobo(expectedKobo),
+      waivedAmount: fromKobo(waivedKobo),
       collectedAmount: fromKobo(collectedKobo),
-      outstandingAmount: fromKobo(outstandingKobo),
+      outstandingAmount: fromKobo(outstandingKobo < 0n ? 0n : outstandingKobo),
       collectionRate,
     },
 
@@ -172,10 +196,129 @@ export async function getMonthlyDuesAnalytics({ groupId, month, status, page = 1
       fullyPaidMembers,
       partiallyPaidMembers,
       unpaidMembers,
+      waivedMembers,
 
       complianceRate: calculatePercentage(fullyPaidMembers),
       partialComplianceRate: calculatePercentage(partiallyPaidMembers),
       nonComplianceRate: calculatePercentage(unpaidMembers),
     },
+  };
+}
+
+export async function getGroupDashboardSummary({ groupId, month }) {
+  const targetMonth = month || new Date().toISOString().slice(0, 7);
+
+  const [
+    { count: activeMembersCount, error: activeMembersError },
+    monthlyAnalytics,
+    { data: allObligations, error: obligationsError },
+    { data: recentPayments, error: paymentsError },
+  ] = await Promise.all([
+    supabase
+      .from('memberships')
+      .select('id', { count: 'exact', head: true })
+      .eq('cds_group_id', groupId)
+      .eq('status', 'active'),
+    getMonthlyDuesAnalytics({ groupId, month: targetMonth, page: 1, limit: 100 }),
+    supabase
+      .from('payment_obligations')
+      .select(
+        `
+          id,
+          membership_id,
+          amount_due,
+          amount_waived,
+          memberships!inner (
+            cds_group_id
+          )
+        `
+      )
+      .eq('memberships.cds_group_id', groupId),
+    supabase
+      .from('payments')
+      .select(
+        `
+          id,
+          amount_received,
+          payment_method,
+          reference,
+          received_at,
+          memberships!inner (
+            cds_group_id,
+            members!inner (
+              state_code,
+              full_name
+            )
+          )
+        `
+      )
+      .eq('memberships.cds_group_id', groupId)
+      .order('received_at', { ascending: false })
+      .limit(5),
+  ]);
+
+  if (activeMembersError) throw activeMembersError;
+  if (obligationsError) throw obligationsError;
+  if (paymentsError) throw paymentsError;
+
+  const obligationIds = (allObligations || []).map((item) => item.id);
+  let allocations = [];
+
+  if (obligationIds.length > 0) {
+    const { data, error } = await supabase
+      .from('payment_allocations')
+      .select('obligation_id, amount_allocated')
+      .in('obligation_id', obligationIds);
+
+    if (error) throw error;
+    allocations = data || [];
+  }
+
+  let totalDueKobo = 0n;
+  let totalWaivedKobo = 0n;
+  let totalCollectedKobo = 0n;
+  const membershipsWithOutstanding = new Set();
+
+  for (const obligation of allObligations || []) {
+    const dueKobo = toKobo(obligation.amount_due);
+    const waivedKobo = toKobo(obligation.amount_waived ?? 0);
+    const paidKobo = allocations
+      .filter((a) => a.obligation_id === obligation.id)
+      .reduce((sum, a) => sum + toKobo(a.amount_allocated), 0n);
+
+    totalDueKobo += dueKobo;
+    totalWaivedKobo += waivedKobo;
+    totalCollectedKobo += paidKobo;
+
+    if (dueKobo - paidKobo - waivedKobo > 0n) {
+      membershipsWithOutstanding.add(obligation.membership_id);
+    }
+  }
+
+  const totalOutstandingKobo = totalDueKobo - totalWaivedKobo - totalCollectedKobo;
+
+  return {
+    currentMonth: targetMonth,
+    activeMembers: activeMembersCount ?? 0,
+    membersWithOutstandingDues: membershipsWithOutstanding.size,
+    monthlyPerformance: {
+      financials: monthlyAnalytics.financials,
+      compliance: monthlyAnalytics.compliance,
+    },
+    overallFinancials: {
+      totalAmountDue: fromKobo(totalDueKobo),
+      totalAmountWaived: fromKobo(totalWaivedKobo),
+      totalAmountCollected: fromKobo(totalCollectedKobo),
+      totalOutstanding: fromKobo(totalOutstandingKobo < 0n ? 0n : totalOutstandingKobo),
+    },
+    recentPayments: (recentPayments || []).map((payment) => ({
+      id: payment.id,
+      stateCode: payment.memberships.members.state_code,
+      fullName: payment.memberships.members.full_name,
+      amountReceived: fromKobo(toKobo(payment.amount_received)),
+      paymentMethod: payment.payment_method,
+      reference: payment.reference,
+      receivedAt: payment.received_at,
+    })),
   };
 }

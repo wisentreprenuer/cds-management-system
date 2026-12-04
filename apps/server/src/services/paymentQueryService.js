@@ -180,3 +180,120 @@ export async function getMemberFinancialSummary({ groupId, stateCode }) {
     payments: paymentSummary,
   };
 }
+
+export async function getGroupPayments({
+  groupId,
+  page = 1,
+  limit = 20,
+  stateCode,
+  hasUnappliedCredit = false,
+}) {
+  const start = (page - 1) * limit;
+  const end = start + limit - 1;
+
+  let query = supabase
+    .from('payments')
+    .select(
+      `
+        id,
+        membership_id,
+        amount_received,
+        payment_method,
+        reference,
+        notes,
+        received_at,
+        created_at,
+        memberships!inner (
+          id,
+          cds_group_id,
+          members!inner (
+            state_code,
+            full_name
+          )
+        )
+      `,
+      { count: 'exact' }
+    )
+    .eq('memberships.cds_group_id', groupId)
+    .order('received_at', { ascending: false });
+
+  if (stateCode && stateCode.trim()) {
+    query = query.eq('memberships.members.state_code', stateCode.trim().toUpperCase());
+  }
+
+  if (!hasUnappliedCredit) {
+    query = query.range(start, end);
+  }
+
+  const { data: payments, error, count } = await query;
+
+  if (error) throw error;
+
+  const paymentIds = (payments || []).map((p) => p.id);
+  let allocations = [];
+
+  if (paymentIds.length > 0) {
+    const { data, error: allocError } = await supabase
+      .from('payment_allocations')
+      .select('payment_id, amount_allocated')
+      .in('payment_id', paymentIds);
+
+    if (allocError) throw allocError;
+    allocations = data || [];
+  }
+
+  let mapped = (payments || []).map((payment) => {
+    const allocatedKobo = allocations
+      .filter((a) => a.payment_id === payment.id)
+      .reduce((sum, a) => sum + toKobo(a.amount_allocated, 'Allocation amount'), 0n);
+
+    const receivedKobo = toKobo(payment.amount_received, 'Payment amount');
+    const creditKobo = receivedKobo - allocatedKobo;
+
+    return {
+      id: payment.id,
+      membershipId: payment.membership_id,
+      stateCode: payment.memberships.members.state_code,
+      fullName: payment.memberships.members.full_name,
+      amountReceived: fromKobo(receivedKobo),
+      allocatedAmount: fromKobo(allocatedKobo),
+      unappliedCredit: fromKobo(creditKobo < 0n ? 0n : creditKobo),
+      paymentMethod: payment.payment_method,
+      reference: payment.reference,
+      notes: payment.notes,
+      receivedAt: payment.received_at,
+    };
+  });
+
+  if (hasUnappliedCredit) {
+    mapped = mapped.filter((item) => toKobo(item.unappliedCredit, 'Credit') > 0n);
+    const totalPayments = mapped.length;
+    const totalPages = Math.ceil(totalPayments / limit);
+    return {
+      payments: mapped.slice(start, start + limit),
+      pagination: {
+        currentPage: page,
+        limit,
+        totalPayments,
+        totalPages,
+        hasNextPage: page < totalPages,
+        hasPreviousPage: page > 1,
+      },
+    };
+  }
+
+  const totalPayments = count ?? mapped.length;
+  const totalPages = Math.ceil(totalPayments / limit);
+
+  return {
+    payments: mapped,
+    pagination: {
+      currentPage: page,
+      limit,
+      totalPayments,
+      totalPages,
+      hasNextPage: page < totalPages,
+      hasPreviousPage: page > 1,
+    },
+  };
+}

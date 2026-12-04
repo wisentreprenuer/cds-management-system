@@ -1,6 +1,6 @@
 // memberQueryController.js
 
-import { getGroupMembers } from '../services/memberQueryService.js';
+import { getGroupMembers, getGroupMemberDetails } from '../services/memberQueryService.js';
 
 const allowedStatuses = ['active', 'inactive', 'completed', 'withdrawn', 'relocated'];
 
@@ -55,6 +55,22 @@ export async function getGroupMembersController(req, res, next) {
       status: 'success',
       message: 'Group members retrieved successfully.',
       data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getGroupMemberDetailsController(req, res, next) {
+  try {
+    const { groupId, membershipId } = req.params;
+
+    const member = await getGroupMemberDetails({ groupId, membershipId });
+
+    return res.status(200).json({
+      status: 'success',
+      message: 'Member details retrieved successfully.',
+      data: member,
     });
   } catch (error) {
     next(error);

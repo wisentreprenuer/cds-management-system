@@ -3,10 +3,14 @@ import { Router } from 'express';
 import {
   registerMemberController,
   markMemberRelocatedController,
+  updateMemberController,
 } from '../controllers/memberController.js';
 import { authenticateUser } from '../middleware/authenticateUser.js';
 import { authorizeGroupRole } from '../middleware/authorizeGroupRole.js';
-import { getGroupMembersController } from '../controllers/memberQueryController.js';
+import {
+  getGroupMembersController,
+  getGroupMemberDetailsController,
+} from '../controllers/memberQueryController.js';
 
 const router = Router();
 
@@ -22,6 +26,20 @@ router.get(
   authenticateUser,
   authorizeGroupRole('owner', 'admin', 'treasurer', 'payment_recorder', 'viewer'),
   getGroupMembersController
+);
+
+router.get(
+  '/groups/:groupId/members/:membershipId',
+  authenticateUser,
+  authorizeGroupRole('owner', 'admin', 'treasurer', 'payment_recorder', 'viewer'),
+  getGroupMemberDetailsController
+);
+
+router.patch(
+  '/groups/:groupId/members/:membershipId',
+  authenticateUser,
+  authorizeGroupRole('owner', 'admin'),
+  updateMemberController
 );
 
 router.patch(

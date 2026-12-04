@@ -4,30 +4,25 @@ export async function publicMemberLookupController(req, res, next) {
   try {
     const { callUpNumber, stateCode, lastFourDigits } = req.body;
 
-    const hasCallUpNumber =
-    typeof callUpNumber === 'string' && callUpNumber.trim();
+    const hasCallUpNumber = typeof callUpNumber === 'string' && callUpNumber.trim();
 
-    const hasStateCode =
-        typeof stateCode === 'string' && stateCode.trim();
+    const hasStateCode = typeof stateCode === 'string' && stateCode.trim();
 
     if (hasCallUpNumber === hasStateCode) {
-        return res.status(400).json({
-            status: 'error',
-            message: 'Provide either a Call-up Number or a State Code.'
-        });
+      return res.status(400).json({
+        status: 'error',
+        message: 'Provide either a Call-up Number or a State Code.',
+      });
     }
 
-    if (
-        typeof lastFourDigits !== 'string' ||
-        !/^\d{4}$/.test(lastFourDigits)
-    ) {
-        return res.status(400).json({
-            status: 'error',
-            message: 'Exactly four digits are required for confirmation.'
-        });
+    if (typeof lastFourDigits !== 'string' || !/^\d{4}$/.test(lastFourDigits)) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Exactly four digits are required for confirmation.',
+      });
     }
 
-    const result = await findMemberForPublicLookup({ callUpNumber, stateCode,lastFourDigits });
+    const result = await findMemberForPublicLookup({ callUpNumber, stateCode, lastFourDigits });
 
     return res.status(200).json({
       status: 'success',

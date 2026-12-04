@@ -63,3 +63,56 @@ export async function getGroupMembers({ groupId, page = 1, limit = 20, status, s
     },
   };
 }
+
+export async function getGroupMemberDetails({ groupId, membershipId }) {
+  const { data: membership, error } = await supabase
+    .from('memberships')
+    .select(
+      `
+        id,
+        cds_group_id,
+        joined_on,
+        service_end_date,
+        left_on,
+        status,
+        monthly_dues_exempt,
+        created_at,
+        updated_at,
+        members!inner (
+          id,
+          state_code,
+          call_up_number,
+          registration_number,
+          full_name,
+          phone_number,
+          created_at,
+          updated_at
+        )
+      `
+    )
+    .eq('id', membershipId)
+    .eq('cds_group_id', groupId)
+    .maybeSingle();
+
+  if (error) throw error;
+
+  if (!membership) {
+    const notFound = new Error('Membership not found in this CDS group.');
+    notFound.statusCode = 404;
+    throw notFound;
+  }
+
+  const { data: leadership, error: leadershipError } = await supabase
+    .from('leadership_assignments')
+    .select('id, position, monthly_dues_exempt, starts_on, ends_on')
+    .eq('membership_id', membershipId)
+    .eq('cds_group_id', groupId)
+    .order('starts_on', { ascending: false });
+
+  if (leadershipError) throw leadershipError;
+
+  return {
+    ...membership,
+    leadershipAssignments: leadership || [],
+  };
+}

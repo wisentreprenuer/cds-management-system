@@ -1,6 +1,6 @@
 // paymentQueryController.js
 
-import { getMemberFinancialSummary } from '../services/paymentQueryService.js';
+import { getMemberFinancialSummary, getGroupPayments } from '../services/paymentQueryService.js';
 
 export async function getFinancialSummary(req, res) {
   try {
@@ -40,5 +40,44 @@ export async function getFinancialSummary(req, res) {
       status: 'error',
       message: 'Unable to retrieve financial summary.',
     });
+  }
+}
+
+export async function getGroupPaymentsController(req, res, next) {
+  try {
+    const { groupId } = req.params;
+    const { page = '1', limit = '20', stateCode, hasUnappliedCredit } = req.query;
+
+    const parsedPage = Number(page);
+    const parsedLimit = Number(limit);
+
+    if (
+      !Number.isInteger(parsedPage) ||
+      parsedPage < 1 ||
+      !Number.isInteger(parsedLimit) ||
+      parsedLimit < 1 ||
+      parsedLimit > 100
+    ) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Page must be a positive integer and limit must be between 1 and 100.',
+      });
+    }
+
+    const result = await getGroupPayments({
+      groupId,
+      page: parsedPage,
+      limit: parsedLimit,
+      stateCode,
+      hasUnappliedCredit: hasUnappliedCredit === 'true',
+    });
+
+    return res.status(200).json({
+      status: 'success',
+      message: 'Group payments retrieved successfully.',
+      data: result,
+    });
+  } catch (error) {
+    next(error);
   }
 }

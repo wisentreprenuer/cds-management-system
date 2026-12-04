@@ -1,43 +1,28 @@
 import { supabase } from '../config/supabase.js';
 import { toKobo, fromKobo } from '../utils/money.js';
 
-export async function findMemberForPublicLookup({callUpNumber, stateCode, lastFourDigits}) {
-
+export async function findMemberForPublicLookup({ callUpNumber, stateCode, lastFourDigits }) {
   // 1. Find the member using their permanent NYSC identifier.
-  let memberQuery = supabase
-    .from('members')
-    .select('id, state_code, call_up_number, full_name');
+  let memberQuery = supabase.from('members').select('id, state_code, call_up_number, full_name');
 
-    if (callUpNumber) {
-        memberQuery = memberQuery.eq(
-            'call_up_number',
-            callUpNumber.trim().toUpperCase()
-        );
-    } else if (stateCode) {
-        memberQuery = memberQuery.eq(
-            'state_code',
-            stateCode.trim().toUpperCase()
-        );
-    } else {
-        throw new Error('A Call-up Number or State Code is required.');
-    }
+  if (callUpNumber) {
+    memberQuery = memberQuery.eq('call_up_number', callUpNumber.trim().toUpperCase());
+  } else if (stateCode) {
+    memberQuery = memberQuery.eq('state_code', stateCode.trim().toUpperCase());
+  } else {
+    throw new Error('A Call-up Number or State Code is required.');
+  }
 
-    const { data: member, error: memberError } =
-        await memberQuery.maybeSingle();
+  const { data: member, error: memberError } = await memberQuery.maybeSingle();
 
-    if (memberError) throw memberError;
-    if (!member) throw new Error('Corp Member not found.');
-
-
-
-
-
+  if (memberError) throw memberError;
+  if (!member) throw new Error('Corp Member not found.');
 
   const actualLastFourDigits = member.call_up_number.slice(-4);
 
-    if (actualLastFourDigits !== lastFourDigits) {
-        throw new Error('Invalid Call-up Number confirmation.');
-    }
+  if (actualLastFourDigits !== lastFourDigits) {
+    throw new Error('Invalid Call-up Number confirmation.');
+  }
 
   // 2. Retrieve the member's membership history.
   const { data: memberships, error: membershipError } = await supabase

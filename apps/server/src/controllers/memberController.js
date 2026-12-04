@@ -1,4 +1,12 @@
-import { registerMember, relocateMember } from '../services/memberService.js';
+import { registerMember, relocateMember, updateMemberDetails } from '../services/memberService.js';
+
+function isValidIsoDate(dateString) {
+  if (typeof dateString !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dateString)) {
+    return false;
+  }
+  const parsed = new Date(`${dateString}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === dateString;
+}
 
 export async function registerMemberController(req, res, next) {
   try {
@@ -92,6 +100,55 @@ export async function markMemberRelocatedController(req, res, next) {
     return res.status(200).json({
       status: 'success',
       message: 'Member successfully marked as relocated.',
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function updateMemberController(req, res, next) {
+  try {
+    const { groupId, membershipId } = req.params;
+    const { fullName, phoneNumber, serviceEndDate } = req.body;
+
+    if (fullName !== undefined && (typeof fullName !== 'string' || !fullName.trim())) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Full name must be a non-empty string.',
+      });
+    }
+
+    if (
+      serviceEndDate !== undefined &&
+      serviceEndDate !== null &&
+      !isValidIsoDate(serviceEndDate)
+    ) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'serviceEndDate must be a valid date in YYYY-MM-DD format.',
+      });
+    }
+
+    if (fullName === undefined && phoneNumber === undefined && serviceEndDate === undefined) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Provide at least one field to update.',
+      });
+    }
+
+    const result = await updateMemberDetails({
+      groupId,
+      membershipId,
+      fullName,
+      phoneNumber,
+      serviceEndDate,
+      actorId: req.user.id,
+    });
+
+    return res.status(200).json({
+      status: 'success',
+      message: 'Member details updated successfully.',
       data: result,
     });
   } catch (error) {
