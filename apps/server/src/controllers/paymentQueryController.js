@@ -1,6 +1,10 @@
 // paymentQueryController.js
 
-import { getMemberFinancialSummary, getGroupPayments } from '../services/paymentQueryService.js';
+import {
+  getMemberFinancialSummary,
+  getGroupPayments,
+  getPaymentDetails,
+} from '../services/paymentQueryService.js';
 
 export async function getFinancialSummary(req, res) {
   try {
@@ -75,6 +79,21 @@ export async function getGroupPaymentsController(req, res, next) {
     return res.status(200).json({
       status: 'success',
       message: 'Group payments retrieved successfully.',
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getPaymentDetailsController(req, res, next) {
+  try {
+    const { groupId, paymentId } = req.params;
+    const result = await getPaymentDetails({ groupId, paymentId });
+
+    return res.status(200).json({
+      status: 'success',
+      message: 'Payment details retrieved successfully.',
       data: result,
     });
   } catch (error) {

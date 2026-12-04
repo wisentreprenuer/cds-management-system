@@ -2,16 +2,12 @@ import { findMemberForPublicLookup } from '../services/publicMemberLookupService
 
 export async function publicMemberLookupController(req, res, next) {
   try {
-    const { callUpNumber, stateCode, lastFourDigits } = req.body;
+    const { stateCode, lastFourDigits } = req.body;
 
-    const hasCallUpNumber = typeof callUpNumber === 'string' && callUpNumber.trim();
-
-    const hasStateCode = typeof stateCode === 'string' && stateCode.trim();
-
-    if (hasCallUpNumber === hasStateCode) {
+    if (typeof stateCode !== 'string' || !stateCode.trim()) {
       return res.status(400).json({
         status: 'error',
-        message: 'Provide either a Call-up Number or a State Code.',
+        message: 'State Code is required.',
       });
     }
 
@@ -22,7 +18,7 @@ export async function publicMemberLookupController(req, res, next) {
       });
     }
 
-    const result = await findMemberForPublicLookup({ callUpNumber, stateCode, lastFourDigits });
+    const result = await findMemberForPublicLookup({ stateCode, lastFourDigits });
 
     return res.status(200).json({
       status: 'success',

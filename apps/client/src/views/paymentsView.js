@@ -1,5 +1,12 @@
 import { api } from '../api/client.js';
-import { escapeHtml, formatDate, formatNaira, statusBadge } from '../utils/format.js';
+import {
+  escapeHtml,
+  formatDate,
+  formatMonthLabel,
+  formatNaira,
+  formatPaymentMethod,
+  statusBadge,
+} from '../utils/format.js';
 import { renderEmpty, renderError, renderLoading, showToast } from '../components/ui.js';
 
 export async function renderPaymentsView(container, group) {
@@ -55,8 +62,56 @@ export async function renderPaymentsView(container, group) {
             <input id="pay-notes" name="notes" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
           </div>
 
-          <div id="pay-obligations-preview" class="rounded-lg border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600">
-            Enter a State Code and click <strong>Load Dues</strong> to optionally allocate this payment to specific unpaid obligations (otherwise the full amount is saved as unapplied credit).
+          <div class="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-xs font-semibold uppercase tracking-wide text-slate-700">What is this payment for?</span>
+              <div class="flex flex-wrap gap-3 text-xs font-medium text-slate-700">
+                <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input type="radio" name="dueCategory" value="monthly" checked class="accent-teal-700" />
+                  <span>Monthly Dues (Month)</span>
+                </label>
+                <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input type="radio" name="dueCategory" value="custom" class="accent-teal-700" />
+                  <span>Custom Due</span>
+                </label>
+                <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input type="radio" name="dueCategory" value="credit" class="accent-teal-700" />
+                  <span>Unapplied Credit</span>
+                </label>
+              </div>
+            </div>
+
+            <div id="pay-month-picker-wrap" class="grid gap-3 sm:grid-cols-2 items-end">
+              <div>
+                <label for="pay-billing-month" class="block text-xs font-medium text-slate-700">Month Being Paid For</label>
+                <input
+                  id="pay-billing-month"
+                  name="billingMonth"
+                  type="month"
+                  value="${escapeHtml(new Date().toISOString().slice(0, 7))}"
+                  class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                />
+              </div>
+              <p class="text-xs text-slate-500 pb-2">Pick the month (or check multiple unpaid months below once State Code is entered).</p>
+            </div>
+
+            <div id="pay-custom-picker-wrap" class="hidden grid gap-3 sm:grid-cols-2 items-end">
+              <div>
+                <label for="pay-custom-due-select" class="block text-xs font-medium text-slate-700">Select Custom Due</label>
+                <select
+                  id="pay-custom-due-select"
+                  name="customDueId"
+                  class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                >
+                  <option value="">All unpaid custom dues</option>
+                </select>
+              </div>
+              <p class="text-xs text-slate-500 pb-2">Pick a specific custom due to pre-select it for this member.</p>
+            </div>
+
+            <div id="pay-obligations-preview" class="text-xs text-slate-600">
+              Enter a State Code above to load unpaid monthly months or custom dues for this member.
+            </div>
           </div>
 
           <div class="flex justify-end">
@@ -91,57 +146,201 @@ export async function renderPaymentsView(container, group) {
 
   if (canRecord) {
     const form = container.querySelector('#record-payment-form');
+    const stateCodeInput = container.querySelector('#pay-state-code');
+    const amountInput = container.querySelector('#pay-amount');
+    const monthPickerWrap = container.querySelector('#pay-month-picker-wrap');
+    const monthPickerInput = container.querySelector('#pay-billing-month');
+    const customPickerWrap = container.querySelector('#pay-custom-picker-wrap');
+    const customSelectInput = container.querySelector('#pay-custom-due-select');
     const previewBox = container.querySelector('#pay-obligations-preview');
+    let loadedUnpaidObligations = [];
+    let groupCustomDues = [];
 
-    container.querySelector('#load-obligations-btn').addEventListener('click', async () => {
-      const code = container.querySelector('#pay-state-code').value.trim();
-      if (!code) {
-        showToast('Enter a State Code first.', 'warning');
+    api
+      .getCustomDues(group.groupId)
+      .then((res) => {
+        groupCustomDues = res.data || [];
+        if (customSelectInput) {
+          customSelectInput.innerHTML =
+            '<option value="">All unpaid custom dues</option>' +
+            groupCustomDues
+              .map(
+                (d) =>
+                  `<option value="${escapeHtml(d.dueName)}">${escapeHtml(d.dueName)} (${escapeHtml(formatNaira(d.configuredAmount))})</option>`
+              )
+              .join('');
+        }
+      })
+      .catch(() => {});
+
+    function renderFilteredObligations() {
+      const category = form.querySelector('input[name="dueCategory"]:checked')?.value || 'monthly';
+      if (monthPickerWrap) {
+        monthPickerWrap.classList.toggle('hidden', category !== 'monthly');
+      }
+      if (customPickerWrap) {
+        customPickerWrap.classList.toggle('hidden', category !== 'custom');
+      }
+
+      if (category === 'credit') {
+        previewBox.innerHTML =
+          'No obligation selected. The full payment amount will be saved as unapplied credit on the member account.';
         return;
       }
-      previewBox.innerHTML = 'Loading member obligations...';
+
+      if (!stateCodeInput.value.trim()) {
+        previewBox.innerHTML =
+          category === 'monthly'
+            ? 'Enter a State Code above to match the selected month (or multiple unpaid months).'
+            : 'Enter a State Code above to select the custom due.';
+        return;
+      }
+
+      const filtered = loadedUnpaidObligations.filter((o) => o.dueType === category);
+
+      if (!filtered.length) {
+        previewBox.innerHTML =
+          category === 'monthly'
+            ? 'No unpaid monthly dues found for this member.'
+            : 'No unpaid custom dues found for this member.';
+        return;
+      }
+
+      const pickedPeriod = monthPickerInput?.value ? `${monthPickerInput.value}-01` : '';
+      const pickedCustomName = customSelectInput?.value || '';
+      const hasPickedMatch =
+        category === 'monthly' &&
+        pickedPeriod &&
+        filtered.some((o) => o.billingPeriod === pickedPeriod);
+      const hasCustomMatch =
+        category === 'custom' &&
+        pickedCustomName &&
+        filtered.some((o) => o.dueName === pickedCustomName);
+
+      previewBox.innerHTML = `
+        <p class="mb-2 font-semibold text-slate-800">
+          ${category === 'monthly' ? 'Select Month(s) Paid:' : 'Select Custom Due(s) Paid:'}
+        </p>
+        ${
+          category === 'monthly' && pickedPeriod && !hasPickedMatch
+            ? `<p class="mb-2 rounded bg-amber-50 border border-amber-200 px-2.5 py-1.5 text-amber-800">No unpaid obligation for <strong>${escapeHtml(formatMonthLabel(pickedPeriod))}</strong> (already settled/waived or not generated yet). You can pick another unpaid month below:</p>`
+            : ''
+        }
+        ${
+          category === 'custom' && pickedCustomName && !hasCustomMatch
+            ? `<p class="mb-2 rounded bg-amber-50 border border-amber-200 px-2.5 py-1.5 text-amber-800">This member has no unpaid obligation for <strong>${escapeHtml(pickedCustomName)}</strong> (either not assigned or already paid).</p>`
+            : ''
+        }
+        <div class="space-y-2">
+          ${filtered
+            .map((o) => {
+              const isPicked =
+                (category === 'monthly' && o.billingPeriod === pickedPeriod) ||
+                (category === 'custom' && pickedCustomName && o.dueName === pickedCustomName);
+              return `
+            <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white p-2.5 border ${isPicked ? 'border-teal-400 ring-1 ring-teal-200' : 'border-slate-200'}">
+              <label class="inline-flex items-center gap-2 text-xs text-slate-800 cursor-pointer">
+                <input type="checkbox" class="alloc-check accent-teal-700" data-id="${escapeHtml(o.id)}" data-max="${escapeHtml(o.outstandingBalance)}" ${isPicked ? 'checked' : ''} />
+                <span>
+                  <strong>${o.dueType === 'monthly' ? escapeHtml(formatMonthLabel(o.billingPeriod)) : escapeHtml(o.dueName)}</strong>
+                  ${o.dueType === 'custom' && o.dueDate ? `<span class="text-slate-500"> (Due ${escapeHtml(formatDate(o.dueDate))})</span>` : ''}
+                  — Balance: <strong class="text-slate-900">${escapeHtml(formatNaira(o.outstandingBalance))}</strong>
+                </span>
+              </label>
+              <input type="number" step="0.01" min="0.01" max="${escapeHtml(o.outstandingBalance)}" value="${escapeHtml(o.outstandingBalance)}" data-alloc-amount="${escapeHtml(o.id)}" class="alloc-amt-input w-28 rounded border border-slate-300 px-2 py-1 text-xs" />
+            </div>
+          `;
+            })
+            .join('')}
+        </div>
+      `;
+
+      const syncTotalAmount = () => {
+        const total = [...previewBox.querySelectorAll('.alloc-check:checked')].reduce((sum, cb) => {
+          const val = Number(
+            previewBox.querySelector(`input[data-alloc-amount="${cb.dataset.id}"]`)?.value || 0
+          );
+          return sum + (Number.isFinite(val) ? val : 0);
+        }, 0);
+        if (total > 0) {
+          amountInput.value = total.toFixed(2);
+        }
+      };
+
+      syncTotalAmount();
+      previewBox.querySelectorAll('.alloc-check').forEach((cb) => {
+        cb.addEventListener('change', syncTotalAmount);
+      });
+      previewBox.querySelectorAll('.alloc-amt-input').forEach((inp) => {
+        inp.addEventListener('input', syncTotalAmount);
+      });
+    }
+
+    async function fetchMemberObligations(showMissingToast = false) {
+      const code = stateCodeInput.value.trim();
+      if (!code) {
+        if (showMissingToast) showToast('Enter a State Code first.', 'warning');
+        return;
+      }
+      previewBox.innerHTML = 'Loading member dues...';
       try {
         const res = await api.getMemberFinancialSummary(group.groupId, code);
-        const unpaid = (res.data.obligations || []).filter((o) => Number(o.outstandingBalance) > 0);
-        if (!unpaid.length) {
-          previewBox.innerHTML =
-            'No unpaid obligations found. Payment will be stored as unapplied credit.';
-          return;
-        }
-        previewBox.innerHTML = `
-          <p class="mb-2 font-semibold text-slate-800">Unpaid Obligations for ${escapeHtml(res.data.member.stateCode)} (select and enter allocation amounts):</p>
-          <div class="space-y-2">
-            ${unpaid
-              .map(
-                (o) => `
-              <div class="flex flex-wrap items-center justify-between gap-2 rounded bg-white p-2 border border-slate-200">
-                <label class="inline-flex items-center gap-2 text-xs text-slate-800">
-                  <input type="checkbox" class="alloc-check accent-teal-700" data-id="${escapeHtml(o.id)}" data-max="${escapeHtml(o.outstandingBalance)}" />
-                  <span><strong>${escapeHtml(o.dueName)}</strong> (${escapeHtml(o.billingPeriod || formatDate(o.dueDate))}) — Outstanding: ${escapeHtml(formatNaira(o.outstandingBalance))}</span>
-                </label>
-                <input type="number" step="0.01" min="0.01" max="${escapeHtml(o.outstandingBalance)}" value="${escapeHtml(o.outstandingBalance)}" data-alloc-amount="${escapeHtml(o.id)}" class="w-28 rounded border border-slate-300 px-2 py-1 text-xs" />
-              </div>
-            `
-              )
-              .join('')}
-          </div>
-        `;
+        loadedUnpaidObligations = (res.data.obligations || []).filter(
+          (o) => Number(o.outstandingBalance) > 0
+        );
+        renderFilteredObligations();
       } catch (error) {
+        loadedUnpaidObligations = [];
         previewBox.innerHTML = `<span class="text-rose-700">${escapeHtml(error.message)}</span>`;
       }
+    }
+
+    form.querySelectorAll('input[name="dueCategory"]').forEach((radio) => {
+      radio.addEventListener('change', renderFilteredObligations);
+    });
+
+    monthPickerInput?.addEventListener('change', renderFilteredObligations);
+    customSelectInput?.addEventListener('change', renderFilteredObligations);
+
+    stateCodeInput.addEventListener('blur', () => {
+      if (stateCodeInput.value.trim()) {
+        fetchMemberObligations(false);
+      }
+    });
+
+    container.querySelector('#load-obligations-btn').addEventListener('click', () => {
+      fetchMemberObligations(true);
     });
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const fd = new FormData(form);
-      const allocations = [...previewBox.querySelectorAll('.alloc-check:checked')].map((cb) => {
-        const id = cb.dataset.id;
-        const amtInput = previewBox.querySelector(`input[data-alloc-amount="${id}"]`);
-        return {
-          obligationId: id,
-          amount: Number(amtInput.value),
-        };
-      });
+      const category = fd.get('dueCategory');
+      const allocations =
+        category === 'credit'
+          ? []
+          : [...previewBox.querySelectorAll('.alloc-check:checked')].map((cb) => {
+              const id = cb.dataset.id;
+              const amtInput = previewBox.querySelector(`input[data-alloc-amount="${id}"]`);
+              return {
+                obligationId: id,
+                amount: Number(amtInput.value),
+              };
+            });
+
+      if (
+        category !== 'credit' &&
+        loadedUnpaidObligations.some((o) => o.dueType === category) &&
+        allocations.length === 0
+      ) {
+        showToast(
+          category === 'monthly'
+            ? 'Select at least one month or switch to Unapplied Credit.'
+            : 'Select a custom due or switch to Unapplied Credit.',
+          'warning'
+        );
+        return;
+      }
 
       const btn = container.querySelector('#pay-submit-btn');
       btn.disabled = true;
@@ -157,8 +356,8 @@ export async function renderPaymentsView(container, group) {
         });
         showToast('Payment recorded successfully.');
         form.reset();
-        previewBox.innerHTML =
-          'Enter a State Code and click <strong>Load Dues</strong> to optionally allocate this payment.';
+        loadedUnpaidObligations = [];
+        renderFilteredObligations();
         await loadPayments();
       } catch (error) {
         showToast(error.message, 'error');
@@ -284,14 +483,15 @@ export async function renderPaymentsView(container, group) {
                     <td class="px-4 py-3 font-semibold text-slate-900">${escapeHtml(formatNaira(p.amountReceived))}</td>
                     <td class="px-4 py-3 text-emerald-700">${escapeHtml(formatNaira(p.allocatedAmount))}</td>
                     <td class="px-4 py-3 font-semibold ${Number(p.unappliedCredit) > 0 ? 'text-amber-700' : 'text-slate-500'}">${escapeHtml(formatNaira(p.unappliedCredit))}</td>
-                    <td class="px-4 py-3 capitalize text-slate-600">${escapeHtml(String(p.paymentMethod || '').replace(/_/g, ' '))}</td>
+                    <td class="px-4 py-3 text-slate-600">${escapeHtml(formatPaymentMethod(p.paymentMethod))}</td>
                     <td class="px-4 py-3 text-slate-500">${escapeHtml(p.reference || '—')}</td>
                     <td class="px-4 py-3 text-slate-500">${escapeHtml(formatDate(p.receivedAt))}</td>
-                    <td class="px-4 py-3">
+                    <td class="px-4 py-3 whitespace-nowrap flex items-center gap-2">
+                      <button type="button" data-view-pay-id="${escapeHtml(p.id)}" class="view-pay-detail-btn inline-flex items-center rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-800 hover:bg-teal-100">View</button>
                       ${
                         canRecord && Number(p.unappliedCredit) > 0
-                          ? `<button type="button" data-pay-idx="${idx}" class="alloc-credit-btn text-xs font-semibold text-teal-700 hover:text-teal-800">Allocate Credit</button>`
-                          : '<span class="text-xs text-slate-400">—</span>'
+                          ? `<button type="button" data-pay-idx="${idx}" class="alloc-credit-btn text-xs font-semibold text-amber-700 hover:text-amber-800">Allocate</button>`
+                          : ''
                       }
                     </td>
                   </tr>
@@ -310,6 +510,16 @@ export async function renderPaymentsView(container, group) {
           </div>
         </div>
       `;
+
+      historyContainer.querySelectorAll('.view-pay-detail-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          btn.disabled = true;
+          btn.classList.remove('bg-teal-50', 'text-teal-800');
+          btn.classList.add('bg-teal-700', 'text-white');
+          btn.textContent = 'Opening...';
+          window.location.hash = `#/payments/${btn.dataset.viewPayId}`;
+        });
+      });
 
       historyContainer.querySelectorAll('.alloc-credit-btn').forEach((btn) => {
         btn.addEventListener('click', () => {

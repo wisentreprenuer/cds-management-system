@@ -39,7 +39,7 @@ Errors return:
 ### `POST /api/members/lookup`
 
 - **Auth:** Public (Rate limited: **30 requests / 15 minutes per IP**)
-- **Body:** Provide either `callUpNumber` or `stateCode`, plus `lastFourDigits` (`^\d{4}$`).
+- **Body:** Provide `stateCode` and `lastFourDigits` (`^\d{4}$`) of the member's Call-up Number.
 
 ```json
 {

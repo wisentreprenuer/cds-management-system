@@ -1,5 +1,5 @@
 import { api } from '../api/client.js';
-import { escapeHtml, formatDate, formatNaira } from '../utils/format.js';
+import { escapeHtml, formatNaira, formatPaymentMethod } from '../utils/format.js';
 import { renderEmpty, renderError, renderKpiCard, renderLoading } from '../components/ui.js';
 
 export async function renderDashboardView(container, group) {
@@ -44,12 +44,11 @@ export async function renderDashboardView(container, group) {
                   <table class="min-w-full divide-y divide-slate-200 text-left text-sm">
                     <thead class="bg-slate-50 text-xs font-semibold uppercase text-slate-600">
                       <tr>
-                        <th scope="col" class="px-4 py-3">Member</th>
                         <th scope="col" class="px-4 py-3">State Code</th>
+                        <th scope="col" class="px-4 py-3">Full Name</th>
                         <th scope="col" class="px-4 py-3">Amount</th>
                         <th scope="col" class="px-4 py-3">Method</th>
-                        <th scope="col" class="px-4 py-3">Reference</th>
-                        <th scope="col" class="px-4 py-3">Received</th>
+                        <th scope="col" class="px-4 py-3">Action</th>
                       </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100 bg-white">
@@ -57,12 +56,19 @@ export async function renderDashboardView(container, group) {
                         .map(
                           (p) => `
                         <tr>
-                          <td class="px-4 py-3 font-medium text-slate-900">${escapeHtml(p.fullName)}</td>
-                          <td class="px-4 py-3 text-slate-600">${escapeHtml(p.stateCode)}</td>
-                          <td class="px-4 py-3 font-semibold text-emerald-700">${escapeHtml(formatNaira(p.amountReceived))}</td>
-                          <td class="px-4 py-3 capitalize text-slate-600">${escapeHtml(String(p.paymentMethod || '').replace(/_/g, ' '))}</td>
-                          <td class="px-4 py-3 text-slate-500">${escapeHtml(p.reference || '—')}</td>
-                          <td class="px-4 py-3 text-slate-500">${escapeHtml(formatDate(p.receivedAt))}</td>
+                          <td class="px-4 py-3 font-semibold text-slate-900 whitespace-nowrap">${escapeHtml(p.stateCode)}</td>
+                          <td class="px-4 py-3 text-slate-900">${escapeHtml(p.fullName)}</td>
+                          <td class="px-4 py-3 font-semibold text-emerald-700 whitespace-nowrap">${escapeHtml(formatNaira(p.amountReceived))}</td>
+                          <td class="px-4 py-3 text-slate-600 whitespace-nowrap">${escapeHtml(formatPaymentMethod(p.paymentMethod))}</td>
+                          <td class="px-4 py-3 whitespace-nowrap">
+                            <button
+                              type="button"
+                              data-payment-id="${escapeHtml(p.id)}"
+                              class="view-payment-btn inline-flex items-center rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 active:scale-95 transition"
+                            >
+                              View
+                            </button>
+                          </td>
                         </tr>
                       `
                         )
@@ -75,6 +81,16 @@ export async function renderDashboardView(container, group) {
         </div>
       </div>
     `;
+
+    container.querySelectorAll('.view-payment-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        btn.disabled = true;
+        btn.classList.remove('bg-teal-50', 'text-teal-800');
+        btn.classList.add('bg-teal-700', 'text-white');
+        btn.textContent = 'Opening...';
+        window.location.hash = `#/payments/${btn.dataset.paymentId}`;
+      });
+    });
   } catch (error) {
     container.innerHTML = renderError(error.message);
   }

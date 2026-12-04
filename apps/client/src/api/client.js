@@ -1,6 +1,10 @@
 import { supabase } from '../config/supabase.js';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+const CACHE_TTL_MS = 60 * 1000; // 60s fresh cache window; automatically invalidated on any mutation
+
+const responseCache = new Map(); // key -> { data, timestamp }
+const inflightRequests = new Map(); // key -> Promise
 
 let onUnauthorizedCallback = null;
 
@@ -8,51 +12,110 @@ export function setUnauthorizedHandler(handler) {
   onUnauthorizedCallback = handler;
 }
 
-export async function apiRequest(path, { method = 'GET', body, auth = true } = {}) {
-  const headers = {
-    Accept: 'application/json',
-  };
-
-  if (body !== undefined) {
-    headers['Content-Type'] = 'application/json';
+export function clearApiCache(prefix = '') {
+  if (!prefix) {
+    responseCache.clear();
+    inflightRequests.clear();
+    return;
   }
 
-  if (auth && supabase) {
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
+  for (const key of responseCache.keys()) {
+    if (key.includes(prefix)) {
+      responseCache.delete(key);
+    }
+  }
+}
 
-    if (session?.access_token) {
-      headers.Authorization = `Bearer ${session.access_token}`;
+function invalidateCacheForPath(path) {
+  const groupMatch = path.match(/^\/api\/groups\/([^/]+)/);
+  if (groupMatch) {
+    clearApiCache(`/api/groups/${groupMatch[1]}`);
+  } else {
+    clearApiCache();
+  }
+}
+
+export async function apiRequest(path, { method = 'GET', body, auth = true, fresh = false } = {}) {
+  const upperMethod = method.toUpperCase();
+  const cacheKey = `${auth ? 'auth' : 'pub'}:${path}`;
+
+  if (upperMethod === 'GET' && !fresh) {
+    const cached = responseCache.get(cacheKey);
+    if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
+      return cached.data;
+    }
+
+    if (inflightRequests.has(cacheKey)) {
+      return inflightRequests.get(cacheKey);
     }
   }
 
-  const response = await fetch(`${API_BASE}${path}`, {
-    method,
-    headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
+  const execute = async () => {
+    const headers = {
+      Accept: 'application/json',
+    };
 
-  let payload = null;
-  try {
-    payload = await response.json();
-  } catch {
-    payload = null;
+    if (body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+    }
+
+    if (auth && supabase) {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+
+      if (session?.access_token) {
+        headers.Authorization = `Bearer ${session.access_token}`;
+      }
+    }
+
+    const response = await fetch(`${API_BASE}${path}`, {
+      method: upperMethod,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+
+    if (response.status === 401 && auth && typeof onUnauthorizedCallback === 'function') {
+      clearApiCache();
+      onUnauthorizedCallback();
+    }
+
+    if (!response.ok) {
+      const message = payload?.message || `Request failed (${response.status})`;
+      const error = new Error(message);
+      error.status = response.status;
+      error.payload = payload;
+      throw error;
+    }
+
+    if (upperMethod === 'GET') {
+      responseCache.set(cacheKey, {
+        data: payload,
+        timestamp: Date.now(),
+      });
+    } else {
+      invalidateCacheForPath(path);
+    }
+
+    return payload;
+  };
+
+  if (upperMethod === 'GET') {
+    const promise = execute().finally(() => {
+      inflightRequests.delete(cacheKey);
+    });
+    inflightRequests.set(cacheKey, promise);
+    return promise;
   }
 
-  if (response.status === 401 && auth && typeof onUnauthorizedCallback === 'function') {
-    onUnauthorizedCallback();
-  }
-
-  if (!response.ok) {
-    const message = payload?.message || `Request failed (${response.status})`;
-    const error = new Error(message);
-    error.status = response.status;
-    error.payload = payload;
-    throw error;
-  }
-
-  return payload;
+  return execute();
 }
 
 export const api = {
@@ -123,6 +186,8 @@ export const api = {
     if (hasUnappliedCredit) params.set('hasUnappliedCredit', 'true');
     return apiRequest(`/api/groups/${groupId}/payments?${params.toString()}`);
   },
+  getPaymentDetails: (groupId, paymentId) =>
+    apiRequest(`/api/groups/${groupId}/payments/${paymentId}`),
   recordPayment: (groupId, body) =>
     apiRequest(`/api/groups/${groupId}/payments`, { method: 'POST', body }),
   allocatePayment: (groupId, paymentId, body) =>

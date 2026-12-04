@@ -297,3 +297,109 @@ export async function getGroupPayments({
     },
   };
 }
+
+export async function getPaymentDetails({ groupId, paymentId }) {
+  const { data: payment, error: paymentError } = await supabase
+    .from('payments')
+    .select(
+      `
+        id,
+        membership_id,
+        amount_received,
+        payment_method,
+        reference,
+        notes,
+        recorded_by,
+        received_at,
+        created_at,
+        memberships!inner (
+          id,
+          cds_group_id,
+          status,
+          members!inner (
+            state_code,
+            full_name
+          )
+        )
+      `
+    )
+    .eq('id', paymentId)
+    .eq('memberships.cds_group_id', groupId)
+    .maybeSingle();
+
+  if (paymentError) throw paymentError;
+
+  if (!payment) {
+    const err = new Error('Payment not found in this CDS group.');
+    err.statusCode = 404;
+    throw err;
+  }
+
+  const [{ data: allocations, error: allocError }, { data: recorder }] = await Promise.all([
+    supabase
+      .from('payment_allocations')
+      .select(
+        `
+          id,
+          obligation_id,
+          amount_allocated,
+          created_at,
+          payment_obligations!inner (
+            id,
+            billing_period,
+            due_date,
+            amount_due,
+            amount_waived,
+            dues!inner (
+              name,
+              due_type
+            )
+          )
+        `
+      )
+      .eq('payment_id', paymentId)
+      .order('created_at', { ascending: true }),
+    supabase.from('profiles').select('full_name').eq('id', payment.recorded_by).maybeSingle(),
+  ]);
+
+  if (allocError) throw allocError;
+
+  const receivedKobo = toKobo(payment.amount_received, 'Payment amount');
+  let allocatedKobo = 0n;
+
+  const mappedAllocations = (allocations || []).map((alloc) => {
+    const amtKobo = toKobo(alloc.amount_allocated, 'Allocation amount');
+    allocatedKobo += amtKobo;
+    return {
+      id: alloc.id,
+      obligationId: alloc.obligation_id,
+      dueName: alloc.payment_obligations.dues.name,
+      dueType: alloc.payment_obligations.dues.due_type,
+      billingPeriod: alloc.payment_obligations.billing_period,
+      dueDate: alloc.payment_obligations.due_date,
+      amountDue: fromKobo(toKobo(alloc.payment_obligations.amount_due, 'Due amount')),
+      amountAllocated: fromKobo(amtKobo),
+      createdAt: alloc.created_at,
+    };
+  });
+
+  const creditKobo = receivedKobo - allocatedKobo;
+
+  return {
+    id: payment.id,
+    membershipId: payment.membership_id,
+    stateCode: payment.memberships.members.state_code,
+    fullName: payment.memberships.members.full_name,
+    membershipStatus: payment.memberships.status,
+    amountReceived: fromKobo(receivedKobo),
+    allocatedAmount: fromKobo(allocatedKobo),
+    unappliedCredit: fromKobo(creditKobo < 0n ? 0n : creditKobo),
+    paymentMethod: payment.payment_method,
+    reference: payment.reference,
+    notes: payment.notes,
+    recordedByName: recorder?.full_name ?? null,
+    receivedAt: payment.received_at,
+    createdAt: payment.created_at,
+    allocations: mappedAllocations,
+  };
+}

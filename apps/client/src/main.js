@@ -8,19 +8,56 @@ import {
   subscribeAuth,
 } from './auth/session.js';
 import { escapeHtml } from './utils/format.js';
-import { renderEmpty, renderLoading } from './components/ui.js';
+import { renderEmpty, renderLoading, showToast } from './components/ui.js';
+import { openQuickActionsSheet } from './components/quickActionsModal.js';
 import { renderPublicLookupView } from './views/publicLookupView.js';
 import { renderLoginView } from './views/loginView.js';
 import { renderDashboardView } from './views/dashboardView.js';
 import { renderMembersView } from './views/membersView.js';
+import { renderMemberDetailView } from './views/memberDetailView.js';
 import { renderMonthlyDuesView } from './views/monthlyDuesView.js';
 import { renderCustomDuesView } from './views/customDuesView.js';
 import { renderPaymentsView } from './views/paymentsView.js';
+import { renderPaymentDetailView } from './views/paymentDetailView.js';
 import { renderReportsView } from './views/reportsView.js';
 import { renderGovernanceView } from './views/governanceView.js';
 import { renderAiBulkPaymentView } from './views/aiBulkPaymentView.js';
 
 const app = document.getElementById('app');
+
+let deferredInstallPrompt = null;
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+}
+
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  updateInstallButtons();
+});
+
+window.addEventListener('appinstalled', () => {
+  deferredInstallPrompt = null;
+  updateInstallButtons();
+  showToast('CDS Dues app installed.');
+});
+
+function updateInstallButtons() {
+  document.querySelectorAll('[data-install-app]').forEach((btn) => {
+    btn.classList.toggle('hidden', !deferredInstallPrompt);
+  });
+}
+
+async function triggerInstall() {
+  if (!deferredInstallPrompt) return;
+  deferredInstallPrompt.prompt();
+  await deferredInstallPrompt.userChoice;
+  deferredInstallPrompt = null;
+  updateInstallButtons();
+}
 
 const NAV_ITEMS = [
   { route: '#/dashboard', label: 'Dashboard' },
@@ -77,7 +114,10 @@ function renderShell(route, group) {
         <nav aria-label="Main navigation" class="flex-1 space-y-1 p-3">
           ${allowedNav
             .map((item) => {
-              const active = route === item.route;
+              const active =
+                route === item.route ||
+                (item.route === '#/members' && route.startsWith('#/members/')) ||
+                (item.route === '#/payments' && route.startsWith('#/payments/'));
               return `
                 <a href="${item.route}" class="block rounded-lg px-3 py-2 text-sm font-medium ${active ? 'bg-teal-50 text-teal-800 font-semibold' : 'text-slate-700 hover:bg-slate-100'}">
                   ${escapeHtml(item.label)}
@@ -87,7 +127,10 @@ function renderShell(route, group) {
             .join('')}
         </nav>
 
-        <div class="border-t border-slate-200 p-4">
+        <div class="border-t border-slate-200 p-4 space-y-2">
+          <button type="button" data-install-app class="${deferredInstallPrompt ? '' : 'hidden'} w-full rounded-lg bg-teal-700 px-3 py-2 text-xs font-semibold text-white hover:bg-teal-800">
+            Install App
+          </button>
           <button id="logout-btn" type="button" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
             Sign Out
           </button>
@@ -95,9 +138,15 @@ function renderShell(route, group) {
       </aside>
 
       <div class="flex-1 min-w-0">
-        <header class="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 lg:hidden">
-          <span class="text-sm font-bold text-teal-700">CDS Manager</span>
+        <header class="sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white/95 backdrop-blur px-4 py-3 lg:hidden">
+          <div class="min-w-0">
+            <span class="text-sm font-bold text-teal-700">CDS Dues</span>
+            ${group ? `<p class="truncate text-[11px] text-slate-500">${escapeHtml(group.groupName)}</p>` : ''}
+          </div>
           <div class="flex items-center gap-2">
+            <button type="button" data-install-app class="${deferredInstallPrompt ? '' : 'hidden'} rounded-lg bg-teal-700 px-2.5 py-1.5 text-xs font-semibold text-white">
+              Install
+            </button>
             <button id="mobile-menu-btn" type="button" aria-expanded="false" aria-controls="mobile-nav" class="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700">
               Menu
             </button>
@@ -116,10 +165,57 @@ function renderShell(route, group) {
           </button>
         </nav>
 
-        <main id="view-content" class="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8"></main>
+        <main id="view-content" class="mx-auto max-w-7xl p-4 pb-24 sm:p-6 sm:pb-24 lg:p-8 lg:pb-8"></main>
       </div>
+
+      ${
+        group
+          ? `
+        <nav aria-label="Mobile bottom navigation" class="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 backdrop-blur pb-[env(safe-area-inset-bottom)] lg:hidden">
+          <div class="mx-auto grid max-w-md grid-cols-5 items-center px-2 py-1.5">
+            <a href="#/dashboard" class="flex flex-col items-center gap-0.5 py-1 text-[11px] font-medium ${route === '#/dashboard' ? 'text-teal-700 font-semibold' : 'text-slate-500'}">
+              <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>
+              <span>Home</span>
+            </a>
+
+            <a href="#/members" class="flex flex-col items-center gap-0.5 py-1 text-[11px] font-medium ${route === '#/members' || route.startsWith('#/members/') ? 'text-teal-700 font-semibold' : 'text-slate-500'}">
+              <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+              <span>Members</span>
+            </a>
+
+            <div class="flex justify-center">
+              <button
+                id="mobile-fab-btn"
+                type="button"
+                aria-label="Quick actions"
+                class="-mt-5 flex h-13 w-13 items-center justify-center rounded-full bg-teal-700 text-white shadow-lg ring-4 ring-white hover:bg-teal-800 active:scale-95 transition-transform"
+              >
+                <svg class="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14M5 12h14" />
+                </svg>
+              </button>
+            </div>
+
+            <a href="#/monthly-dues" class="flex flex-col items-center gap-0.5 py-1 text-[11px] font-medium ${route === '#/monthly-dues' || route === '#/custom-dues' ? 'text-teal-700 font-semibold' : 'text-slate-500'}">
+              <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
+              <span>Dues</span>
+            </a>
+
+            <a href="#/payments" class="flex flex-col items-center gap-0.5 py-1 text-[11px] font-medium ${route === '#/payments' || route.startsWith('#/payments/') ? 'text-teal-700 font-semibold' : 'text-slate-500'}">
+              <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
+              <span>Payments</span>
+            </a>
+          </div>
+        </nav>
+      `
+          : ''
+      }
     </div>
   `;
+
+  app.querySelectorAll('[data-install-app]').forEach((btn) => {
+    btn.addEventListener('click', triggerInstall);
+  });
 
   const groupSelect = app.querySelector('#group-select');
   if (groupSelect) {
@@ -141,6 +237,13 @@ function renderShell(route, group) {
     mobileBtn.addEventListener('click', () => {
       const hidden = mobileNav.classList.toggle('hidden');
       mobileBtn.setAttribute('aria-expanded', String(!hidden));
+    });
+  }
+
+  const fabBtn = app.querySelector('#mobile-fab-btn');
+  if (fabBtn && group) {
+    fabBtn.addEventListener('click', () => {
+      openQuickActionsSheet(group, renderApp);
     });
   }
 
@@ -215,6 +318,16 @@ async function renderApp() {
       renderAiBulkPaymentView(content, group);
       break;
     default:
+      if (route.startsWith('#/members/')) {
+        const membershipId = route.slice('#/members/'.length);
+        await renderMemberDetailView(content, group, membershipId);
+        break;
+      }
+      if (route.startsWith('#/payments/')) {
+        const paymentId = route.slice('#/payments/'.length);
+        await renderPaymentDetailView(content, group, paymentId);
+        break;
+      }
       window.location.hash = '#/dashboard';
   }
 }

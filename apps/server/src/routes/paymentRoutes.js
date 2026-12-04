@@ -13,6 +13,7 @@ import { createPaymentAllocation } from '../controllers/paymentAllocationControl
 import {
   getFinancialSummary,
   getGroupPaymentsController,
+  getPaymentDetailsController,
 } from '../controllers/paymentQueryController.js';
 
 import {
@@ -46,6 +47,13 @@ router.get(
   authenticateUser,
   authorizeGroupRole('owner', 'admin', 'treasurer', 'payment_recorder', 'viewer'),
   getGroupPaymentsController
+);
+
+router.get(
+  '/groups/:groupId/payments/:paymentId',
+  authenticateUser,
+  authorizeGroupRole('owner', 'admin', 'treasurer', 'payment_recorder', 'viewer'),
+  getPaymentDetailsController
 );
 
 router.get(

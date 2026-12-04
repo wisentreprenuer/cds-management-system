@@ -1,5 +1,5 @@
 import { supabase, isSupabaseConfigured } from '../config/supabase.js';
-import { api, setUnauthorizedHandler } from '../api/client.js';
+import { api, clearApiCache, setUnauthorizedHandler } from '../api/client.js';
 
 const STORAGE_GROUP_KEY = 'cds_selected_group_id';
 
@@ -130,6 +130,7 @@ export async function signIn(email, password) {
 }
 
 export async function signOut() {
+  clearApiCache();
   if (supabase) {
     await supabase.auth.signOut();
   }

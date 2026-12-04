@@ -43,6 +43,18 @@ export function statusBadge(status) {
     withdrawn: 'bg-rose-50 text-rose-700 ring-rose-600/20',
   };
   const cls = map[status] || 'bg-slate-100 text-slate-700 ring-slate-500/20';
-  const label = String(status || 'unknown').replace(/_/g, ' ');
+  const labelMap = {
+    completed: 'passed out',
+  };
+  const label = labelMap[status] || String(status || 'unknown').replace(/_/g, ' ');
   return `<span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ring-1 ring-inset ${cls}">${escapeHtml(label)}</span>`;
+}
+
+export function formatPaymentMethod(method) {
+  const map = {
+    bank_transfer: 'Transfer',
+    cash: 'Cash',
+    pos: 'POS',
+  };
+  return map[method] || String(method || '—').replace(/_/g, ' ');
 }

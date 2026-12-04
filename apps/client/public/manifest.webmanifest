@@ -1,0 +1,19 @@
+{
+  "name": "CDS Dues Management System",
+  "short_name": "CDS Dues",
+  "description": "NYSC Community Development Service (CDS) membership, monthly dues, custom dues, and payment tracking.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#0f766e",
+  "background_color": "#f8fafc",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
