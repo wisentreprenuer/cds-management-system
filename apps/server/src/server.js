@@ -14,6 +14,7 @@ import customDueRoutes from './routes/customDueRoutes.js';
 import authRoutes from './routes/authRoutes.js';
 import monthlyDueRoutes from './routes/monthlyDueRoutes.js';
 import governanceRoutes from './routes/governanceRoutes.js';
+import platformRoutes from './routes/platformRoutes.js';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -45,6 +46,7 @@ app.use('/api', customDueRoutes);
 app.use('/api', authRoutes);
 app.use('/api', monthlyDueRoutes);
 app.use('/api', governanceRoutes);
+app.use('/api', platformRoutes);
 
 app.get('/api', (req, res) => {
   res.json({

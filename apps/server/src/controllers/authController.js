@@ -2,7 +2,7 @@ import { getAuthenticatedAdminContext } from '../services/authService.js';
 
 export async function getMyGroupsController(req, res, next) {
   try {
-    const context = await getAuthenticatedAdminContext(req.user.id);
+    const context = await getAuthenticatedAdminContext(req.user);
 
     return res.status(200).json({
       status: 'success',

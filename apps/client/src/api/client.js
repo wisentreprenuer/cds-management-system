@@ -128,6 +128,10 @@ export const api = {
   // Auth context
   getMyGroups: () => apiRequest('/api/auth/groups'),
 
+  // Platform Super Admin
+  getPlatformGroups: () => apiRequest('/api/platform/groups'),
+  createPlatformGroup: (body) => apiRequest('/api/platform/groups', { method: 'POST', body }),
+
   // Dashboard & Analytics
   getDashboard: (groupId, month) =>
     apiRequest(

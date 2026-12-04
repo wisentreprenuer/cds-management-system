@@ -1,18 +1,91 @@
 import { supabase } from '../config/supabase.js';
 
-export async function getAuthenticatedAdminContext(userId) {
-  const { data: profile, error: profileError } = await supabase
+function isConfiguredPlatformAdminEmail(email) {
+  if (!email || !process.env.PLATFORM_ADMIN_EMAILS) return false;
+  const allowed = process.env.PLATFORM_ADMIN_EMAILS.split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  return allowed.includes(email.trim().toLowerCase());
+}
+
+async function ensureProfile(user) {
+  const { data: existing, error: profileError } = await supabase
     .from('profiles')
     .select('id, member_id, full_name, is_platform_admin')
-    .eq('id', userId)
+    .eq('id', user.id)
     .maybeSingle();
 
   if (profileError) throw profileError;
+  if (existing) {
+    if (!existing.is_platform_admin && isConfiguredPlatformAdminEmail(user.email)) {
+      const { data: promoted, error: promoteError } = await supabase
+        .from('profiles')
+        .update({ is_platform_admin: true, updated_at: new Date().toISOString() })
+        .eq('id', user.id)
+        .select('id, member_id, full_name, is_platform_admin')
+        .single();
+      if (promoteError) throw promoteError;
+      return promoted;
+    }
+    return existing;
+  }
+
+  if (!isConfiguredPlatformAdminEmail(user.email)) {
+    return null;
+  }
+
+  const fullName =
+    user.user_metadata?.full_name || user.user_metadata?.name || user.email || 'Platform Admin';
+
+  const { data: created, error: createError } = await supabase
+    .from('profiles')
+    .insert({
+      id: user.id,
+      member_id: null,
+      full_name: fullName,
+      is_platform_admin: true,
+    })
+    .select('id, member_id, full_name, is_platform_admin')
+    .single();
+
+  if (createError) throw createError;
+  return created;
+}
+
+export async function getAuthenticatedAdminContext(user) {
+  const profile = await ensureProfile(user);
 
   if (!profile) {
     return {
       profile: null,
       groups: [],
+    };
+  }
+
+  if (profile.is_platform_admin) {
+    const { data: allGroups, error: groupsError } = await supabase
+      .from('cds_groups')
+      .select('id, name, description, lga_id')
+      .order('name');
+
+    if (groupsError) throw groupsError;
+
+    return {
+      profile: {
+        id: profile.id,
+        fullName: profile.full_name,
+        isPlatformAdmin: true,
+      },
+      groups: (allGroups || []).map((g) => ({
+        groupId: g.id,
+        groupName: g.name,
+        description: g.description,
+        lgaId: g.lga_id,
+        membershipId: null,
+        role: 'owner',
+        isPlatformAdmin: true,
+        grantedAt: null,
+      })),
     };
   }
 

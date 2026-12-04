@@ -1,0 +1,183 @@
+import { api } from '../api/client.js';
+import { refreshAdminContext, setSelectedGroupId } from '../auth/session.js';
+import { escapeHtml, formatDate } from '../utils/format.js';
+import { renderEmpty, renderError, renderLoading, showToast } from '../components/ui.js';
+
+export async function renderPlatformView(container) {
+  container.innerHTML = `
+    <div class="space-y-6">
+      <div>
+        <p class="text-xs font-semibold uppercase tracking-wider text-teal-700">Super Admin</p>
+        <h2 class="text-xl font-bold text-slate-900">Platform Administration & Group Onboarding</h2>
+        <p class="text-sm text-slate-600">Onboard new CDS groups by State and LGA, and switch into any group to manage it.</p>
+      </div>
+
+      <form id="onboard-group-form" class="rounded-xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
+        <h3 class="text-base font-semibold text-slate-900">Onboard New CDS Group</h3>
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div>
+            <label for="plat-state" class="block text-xs font-medium text-slate-600">State *</label>
+            <select id="plat-state" required class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+              <option value="">Loading states...</option>
+            </select>
+          </div>
+          <div>
+            <label for="plat-lga" class="block text-xs font-medium text-slate-600">LGA *</label>
+            <select id="plat-lga" name="lgaId" required disabled class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm disabled:bg-slate-100">
+              <option value="">Select a state first</option>
+            </select>
+          </div>
+          <div>
+            <label for="plat-amount" class="block text-xs font-medium text-slate-600">Initial Monthly Due (₦) *</label>
+            <input id="plat-amount" name="monthlyDueAmount" type="number" step="0.01" min="1" value="500" required class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+          </div>
+          <div class="sm:col-span-2 lg:col-span-1">
+            <label for="plat-name" class="block text-xs font-medium text-slate-600">CDS Group Name *</label>
+            <input id="plat-name" name="name" required placeholder="e.g. Editorial & Publicity CDS" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+          </div>
+          <div class="sm:col-span-2">
+            <label for="plat-desc" class="block text-xs font-medium text-slate-600">Description (optional)</label>
+            <input id="plat-desc" name="description" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+          </div>
+        </div>
+        <div class="flex justify-end">
+          <button id="plat-submit-btn" type="submit" class="rounded-lg bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-teal-800">Onboard CDS Group</button>
+        </div>
+      </form>
+
+      <div id="platform-groups-list">${renderLoading('Loading all CDS groups...')}</div>
+    </div>
+  `;
+
+  const stateSelect = container.querySelector('#plat-state');
+  const lgaSelect = container.querySelector('#plat-lga');
+  const form = container.querySelector('#onboard-group-form');
+  const listBox = container.querySelector('#platform-groups-list');
+
+  async function loadStates() {
+    try {
+      const res = await api.getStates();
+      const states = res.data || [];
+      stateSelect.innerHTML =
+        '<option value="">Select state</option>' +
+        states
+          .map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`)
+          .join('');
+    } catch (err) {
+      stateSelect.innerHTML = `<option value="">${escapeHtml(err.message)}</option>`;
+    }
+  }
+
+  stateSelect.addEventListener('change', async () => {
+    const stateId = stateSelect.value;
+    if (!stateId) {
+      lgaSelect.disabled = true;
+      lgaSelect.innerHTML = '<option value="">Select a state first</option>';
+      return;
+    }
+    lgaSelect.disabled = true;
+    lgaSelect.innerHTML = '<option value="">Loading LGAs...</option>';
+    try {
+      const res = await api.getLgas(stateId);
+      const lgas = res.data || [];
+      lgaSelect.innerHTML =
+        '<option value="">Select LGA</option>' +
+        lgas
+          .map((l) => `<option value="${escapeHtml(l.id)}">${escapeHtml(l.name)}</option>`)
+          .join('');
+      lgaSelect.disabled = false;
+    } catch (err) {
+      lgaSelect.innerHTML = `<option value="">${escapeHtml(err.message)}</option>`;
+    }
+  });
+
+  async function loadGroups() {
+    listBox.innerHTML = renderLoading('Loading CDS groups...');
+    try {
+      const res = await api.getPlatformGroups();
+      const groups = res.data || [];
+      if (!groups.length) {
+        listBox.innerHTML = renderEmpty('No CDS groups onboarded yet.');
+        return;
+      }
+
+      listBox.innerHTML = `
+        <div class="rounded-xl border border-slate-200 bg-white shadow-xs">
+          <div class="border-b border-slate-200 px-6 py-4">
+            <h3 class="text-base font-semibold text-slate-900">All CDS Groups (${groups.length})</h3>
+          </div>
+          <div tabindex="0" role="region" aria-label="All CDS groups" class="table-wrapper">
+            <table class="min-w-full divide-y divide-slate-200 text-left text-sm">
+              <thead class="bg-slate-50 text-xs font-semibold uppercase text-slate-600">
+                <tr>
+                  <th scope="col" class="px-4 py-3">Group Name</th>
+                  <th scope="col" class="px-4 py-3">State / LGA</th>
+                  <th scope="col" class="px-4 py-3">Active Members</th>
+                  <th scope="col" class="px-4 py-3">Created</th>
+                  <th scope="col" class="px-4 py-3">Action</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100 bg-white">
+                ${groups
+                  .map(
+                    (g) => `
+                  <tr>
+                    <td class="px-4 py-3 font-semibold text-slate-900">${escapeHtml(g.name)}</td>
+                    <td class="px-4 py-3 text-slate-600">${escapeHtml(g.stateName || '—')} / ${escapeHtml(g.lgaName || '—')}</td>
+                    <td class="px-4 py-3">${g.activeMembers}</td>
+                    <td class="px-4 py-3 text-slate-500">${escapeHtml(formatDate(g.createdAt))}</td>
+                    <td class="px-4 py-3">
+                      <button type="button" data-open-group="${escapeHtml(g.id)}" class="open-group-btn rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100">
+                        Manage Group
+                      </button>
+                    </td>
+                  </tr>
+                `
+                  )
+                  .join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+
+      listBox.querySelectorAll('.open-group-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          setSelectedGroupId(btn.dataset.openGroup);
+          window.location.hash = '#/dashboard';
+        });
+      });
+    } catch (error) {
+      listBox.innerHTML = renderError(error.message);
+    }
+  }
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = container.querySelector('#plat-submit-btn');
+    btn.disabled = true;
+    btn.textContent = 'Onboarding...';
+    const fd = new FormData(form);
+    try {
+      const res = await api.createPlatformGroup({
+        name: fd.get('name'),
+        description: fd.get('description') || undefined,
+        lgaId: fd.get('lgaId'),
+        monthlyDueAmount: Number(fd.get('monthlyDueAmount')),
+      });
+      showToast('CDS group onboarded successfully.');
+      form.reset();
+      lgaSelect.disabled = true;
+      await refreshAdminContext();
+      setSelectedGroupId(res.data.id);
+      await loadGroups();
+    } catch (error) {
+      showToast(error.message, 'error');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Onboard CDS Group';
+    }
+  });
+
+  await Promise.all([loadStates(), loadGroups()]);
+}

@@ -22,6 +22,7 @@ import { renderPaymentDetailView } from './views/paymentDetailView.js';
 import { renderReportsView } from './views/reportsView.js';
 import { renderGovernanceView } from './views/governanceView.js';
 import { renderAiBulkPaymentView } from './views/aiBulkPaymentView.js';
+import { renderPlatformView } from './views/platformView.js';
 
 const app = document.getElementById('app');
 
@@ -72,18 +73,24 @@ const NAV_ITEMS = [
   },
   { route: '#/reports', label: 'Reports' },
   { route: '#/governance', label: 'Leadership & Admin' },
+  { route: '#/platform', label: 'Platform Admin', platformAdminOnly: true },
   { route: '#/lookup', label: 'Public Lookup' },
 ];
 
 function getRoute() {
-  const hash = window.location.hash || '#/lookup';
+  const hash = window.location.hash;
+  if (!hash || hash.startsWith('#access_token=') || hash.startsWith('#error=')) {
+    return authState.user ? '#/dashboard' : '#/lookup';
+  }
   return hash.split('?')[0];
 }
 
 function renderShell(route, group) {
-  const allowedNav = NAV_ITEMS.filter(
-    (item) => !item.roles || (group && item.roles.includes(group.role))
-  );
+  const allowedNav = NAV_ITEMS.filter((item) => {
+    if (item.platformAdminOnly) return Boolean(authState.profile?.isPlatformAdmin);
+    if (item.roles) return Boolean(group && item.roles.includes(group.role));
+    return true;
+  });
 
   app.innerHTML = `
     <div class="min-h-screen bg-slate-50 lg:flex">
@@ -280,7 +287,20 @@ async function renderApp() {
   const group = getSelectedGroup();
   const content = renderShell(route, group);
 
+  if (route === '#/platform') {
+    if (!authState.profile?.isPlatformAdmin) {
+      window.location.hash = '#/dashboard';
+      return;
+    }
+    await renderPlatformView(content);
+    return;
+  }
+
   if (!group) {
+    if (authState.profile?.isPlatformAdmin) {
+      window.location.hash = '#/platform';
+      return;
+    }
     content.innerHTML = renderEmpty(
       'No authorized CDS groups found for this account.',
       'Ask your CDS group owner or platform administrator to grant you an administrative role.'

@@ -8,11 +8,20 @@ export function authorizeGroupRole(...allowedRoles) {
       // 1. Retrieve the user's profile.
       const { data: profile, error: profileError } = await supabase
         .from('profiles')
-        .select('member_id')
+        .select('member_id, is_platform_admin')
         .eq('id', req.user.id)
-        .single();
+        .maybeSingle();
 
-      if (profileError || !profile?.member_id) {
+      if (profileError) {
+        throw profileError;
+      }
+
+      if (profile?.is_platform_admin) {
+        req.groupAdmin = { role: 'owner', isPlatformAdmin: true };
+        return next();
+      }
+
+      if (!profile?.member_id) {
         return res.status(403).json({
           status: 'error',
           message: 'No CDS membership associated with this account.',

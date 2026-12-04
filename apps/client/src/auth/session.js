@@ -129,6 +129,22 @@ export async function signIn(email, password) {
   return data;
 }
 
+export async function signInWithGoogle() {
+  if (!supabase) {
+    throw new Error(
+      'Supabase client is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in apps/client/.env.'
+    );
+  }
+  const { data, error } = await supabase.auth.signInWithOAuth({
+    provider: 'google',
+    options: {
+      redirectTo: window.location.origin,
+    },
+  });
+  if (error) throw error;
+  return data;
+}
+
 export async function signOut() {
   clearApiCache();
   if (supabase) {
