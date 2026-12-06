@@ -27,13 +27,13 @@ export async function renderMonthlyDuesView(container, group) {
       </div>
 
       <form id="monthly-filter-form" class="flex flex-wrap items-end gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-        <div>
+        <div class="w-full sm:w-auto sm:min-w-[210px]">
           <label for="monthly-month" class="block text-xs font-medium text-slate-600">Billing Month</label>
-          <input id="monthly-month" type="month" value="${escapeHtml(state.month)}" required class="mt-1 block rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+          <input id="monthly-month" type="month" value="${escapeHtml(state.month)}" required class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
         </div>
-        <div>
+        <div class="w-full sm:w-auto">
           <label for="monthly-status" class="block text-xs font-medium text-slate-600">Payment Status</label>
-          <select id="monthly-status" class="mt-1 block rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+          <select id="monthly-status" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
             <option value="">All statuses</option>
             <option value="paid">Paid</option>
             <option value="unpaid">Unpaid</option>

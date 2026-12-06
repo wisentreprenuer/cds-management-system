@@ -10,8 +10,69 @@ import {
 import { renderError, renderKpiCard } from '../components/ui.js';
 import { bindPublicHeaderEvents, renderPublicHeader } from '../components/publicHeader.js';
 
-export function renderPublicLookupView(container) {
-  container.innerHTML = `
+export function renderPublicLookupView(container, { embedded = false } = {}) {
+  if (embedded) {
+    container.innerHTML = `
+      <div class="space-y-6">
+        <div>
+          <h2 class="text-xl font-bold text-slate-900">Check My Report</h2>
+          <p class="text-sm text-slate-600">Look up a Corp Member's monthly and custom CDS dues report using their State Code and the last 4 digits of their Call-up Number.</p>
+        </div>
+
+        <form id="public-lookup-form" class="max-w-2xl rounded-xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
+          <div class="space-y-4">
+            <div>
+              <label for="lookup-identifier" class="block text-sm font-medium text-slate-700">
+                State Code <span class="text-rose-500" aria-hidden="true">*</span>
+              </label>
+              <input
+                id="lookup-identifier"
+                name="stateCode"
+                type="text"
+                required
+                autocorrect="off"
+                autocapitalize="characters"
+                spellcheck="false"
+                placeholder="e.g. TEST001"
+                class="mt-1.5 block w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
+              />
+            </div>
+
+            <div>
+              <label for="lookup-last4" class="block text-sm font-medium text-slate-700">
+                Last 4 Digits of Call-up Number <span class="text-rose-500" aria-hidden="true">*</span>
+              </label>
+              <input
+                id="lookup-last4"
+                name="lastFourDigits"
+                type="text"
+                inputmode="numeric"
+                maxlength="4"
+                pattern="\\d{4}"
+                required
+                autocorrect="off"
+                placeholder="e.g. 1234"
+                class="mt-1.5 block w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
+              />
+            </div>
+          </div>
+
+          <div class="pt-1">
+            <button
+              id="lookup-submit-btn"
+              type="submit"
+              class="w-full inline-flex items-center justify-center rounded-lg bg-teal-700 px-7 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60 transition"
+            >
+              Check My Report
+            </button>
+          </div>
+        </form>
+
+        <div id="public-lookup-result" aria-live="polite"></div>
+      </div>
+    `;
+  } else {
+    container.innerHTML = `
     <div
       class="relative flex min-h-dvh w-full flex-col bg-slate-950 bg-cover bg-center bg-no-repeat px-4 pt-3 pb-8 sm:px-8 lg:px-12"
       style="background-image: url('/images/cds-hero-bg.jpg');"
@@ -82,7 +143,8 @@ export function renderPublicLookupView(container) {
     </div>
   `;
 
-  bindPublicHeaderEvents(container);
+    bindPublicHeaderEvents(container);
+  }
 
   const form = container.querySelector('#public-lookup-form');
   const identifierInput = container.querySelector('#lookup-identifier');
@@ -175,7 +237,7 @@ export function renderPublicLookupView(container) {
       resultBox.innerHTML = renderError(error.message);
     } finally {
       submitBtn.disabled = false;
-      submitBtn.textContent = 'Check My Dues';
+      submitBtn.textContent = 'Check My Report';
     }
   });
 }

@@ -58,6 +58,146 @@ function updateThemeButtons() {
 initTheme();
 
 let deferredInstallPrompt = null;
+let pendingInstallReminder = false;
+
+const PWA_INSTALLED_KEY = 'cds_pwa_installed';
+const PWA_REMINDER_KEY = 'cds_pwa_reminder';
+const PWA_SESSION_KEY = 'cds_pwa_session_counted';
+const REMINDER_COOLDOWN_MS = 3 * 24 * 60 * 60 * 1000; // 3 days
+const REMINDER_LOGIN_INTERVAL = 5;
+
+function isPwaInstalled() {
+  return (
+    window.matchMedia('(display-mode: standalone)').matches ||
+    window.navigator.standalone === true ||
+    localStorage.getItem(PWA_INSTALLED_KEY) === '1'
+  );
+}
+
+function isIosSafari() {
+  const ua = window.navigator.userAgent;
+  return /iphone|ipad|ipod/i.test(ua) && /safari/i.test(ua) && !/crios|fxios|edgios/i.test(ua);
+}
+
+function getPwaReminderState() {
+  try {
+    const raw = localStorage.getItem(PWA_REMINDER_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch {
+    // ignore malformed storage
+  }
+  return { loginCount: 0, lastShownAt: 0 };
+}
+
+function savePwaReminderState(next) {
+  try {
+    localStorage.setItem(PWA_REMINDER_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function showPwaInstallModal() {
+  if (isPwaInstalled()) return;
+  if (!deferredInstallPrompt && !isIosSafari()) return;
+  if (document.getElementById('pwa-install-dialog')) return;
+
+  const state = getPwaReminderState();
+  savePwaReminderState({ ...state, lastShownAt: Date.now() });
+  pendingInstallReminder = false;
+
+  const canPromptNatively = Boolean(deferredInstallPrompt);
+  const dialog = document.createElement('dialog');
+  dialog.id = 'pwa-install-dialog';
+  dialog.className =
+    'm-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border border-slate-200 bg-white p-6 text-slate-900 shadow-2xl';
+  dialog.innerHTML = `
+    <div class="flex items-start justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-700">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="7 10 12 15 17 10"/>
+            <line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+        </div>
+        <div>
+          <h3 class="text-base font-bold text-slate-900">Install CDS Report App</h3>
+          <p class="text-xs text-slate-500">Quick access right from your home screen</p>
+        </div>
+      </div>
+      <button type="button" data-pwa-dismiss aria-label="Close" class="rounded-lg p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-700">
+        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12"/>
+        </svg>
+      </button>
+    </div>
+
+    <p class="mt-4 text-sm text-slate-600 leading-relaxed">
+      ${
+        canPromptNatively
+          ? 'Install CDS Report on your device for faster launch, a full-screen app experience, and offline access to cached pages.'
+          : 'Tap your browser’s <strong>Share</strong> button and choose <strong>Add to Home Screen</strong> to install CDS Report as an app.'
+      }
+    </p>
+
+    <div class="mt-5 flex flex-wrap items-center justify-end gap-2.5">
+      <button type="button" data-pwa-dismiss class="rounded-lg border border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+        Not now
+      </button>
+      ${
+        canPromptNatively
+          ? `<button type="button" id="pwa-modal-install-btn" class="rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800">Install App</button>`
+          : `<button type="button" data-pwa-dismiss class="rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800">Got it</button>`
+      }
+    </div>
+  `;
+
+  document.body.appendChild(dialog);
+
+  const closeDialog = () => {
+    if (dialog.open) dialog.close();
+    dialog.remove();
+  };
+
+  dialog.querySelectorAll('[data-pwa-dismiss]').forEach((btn) => {
+    btn.addEventListener('click', closeDialog);
+  });
+  dialog.addEventListener('cancel', (e) => {
+    e.preventDefault();
+    closeDialog();
+  });
+
+  dialog.querySelector('#pwa-modal-install-btn')?.addEventListener('click', async () => {
+    closeDialog();
+    await triggerInstall();
+  });
+
+  dialog.showModal();
+}
+
+function maybeTriggerPwaReminderOnLogin() {
+  if (!authState.user || isPwaInstalled()) return;
+  if (sessionStorage.getItem(PWA_SESSION_KEY)) return;
+
+  sessionStorage.setItem(PWA_SESSION_KEY, '1');
+  const state = getPwaReminderState();
+  const nextCount = (state.loginCount || 0) + 1;
+  savePwaReminderState({ ...state, loginCount: nextCount });
+
+  const isFirstLogin = nextCount === 1 && !state.lastShownAt;
+  const isPeriodicDue =
+    nextCount > 1 &&
+    nextCount % REMINDER_LOGIN_INTERVAL === 0 &&
+    Date.now() - (state.lastShownAt || 0) >= REMINDER_COOLDOWN_MS;
+
+  if (!isFirstLogin && !isPeriodicDue) return;
+
+  pendingInstallReminder = true;
+  if (deferredInstallPrompt || isIosSafari()) {
+    setTimeout(showPwaInstallModal, 600);
+  }
+}
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
@@ -68,44 +208,70 @@ if ('serviceWorker' in navigator) {
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
   deferredInstallPrompt = e;
-  updateInstallButtons();
+  if (pendingInstallReminder && authState.user && !isPwaInstalled()) {
+    setTimeout(showPwaInstallModal, 400);
+  }
 });
 
 window.addEventListener('appinstalled', () => {
   deferredInstallPrompt = null;
-  updateInstallButtons();
-  showToast('CDS Dues app installed.');
+  pendingInstallReminder = false;
+  localStorage.setItem(PWA_INSTALLED_KEY, '1');
+  document.getElementById('pwa-install-dialog')?.remove();
+  showToast('CDS Report app installed.');
 });
-
-function updateInstallButtons() {
-  document.querySelectorAll('[data-install-app]').forEach((btn) => {
-    btn.classList.toggle('hidden', !deferredInstallPrompt);
-  });
-}
 
 async function triggerInstall() {
   if (!deferredInstallPrompt) return;
   deferredInstallPrompt.prompt();
   await deferredInstallPrompt.userChoice;
   deferredInstallPrompt = null;
-  updateInstallButtons();
+}
+
+const NAV_ICONS = {
+  dashboard:
+    '<rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/>',
+  members:
+    '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  monthlyDues:
+    '<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>',
+  customDues:
+    '<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 17.5v-11"/>',
+  payments:
+    '<rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" x2="22" y1="10" y2="10"/>',
+  aiBulk:
+    '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/>',
+  reports:
+    '<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>',
+  governance:
+    '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>',
+  platform:
+    '<path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/><path d="M10 6h4"/><path d="M10 10h4"/><path d="M10 14h4"/><path d="M10 18h4"/>',
+  lookup:
+    '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><circle cx="11.5" cy="14.5" r="2.5"/><path d="M13.3 16.3 15 18"/>',
+};
+
+function renderNavIcon(iconKey) {
+  const paths = NAV_ICONS[iconKey] || '';
+  return `<svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 }
 
 const NAV_ITEMS = [
-  { route: '#/dashboard', label: 'Dashboard' },
-  { route: '#/members', label: 'Members' },
-  { route: '#/monthly-dues', label: 'Monthly Dues' },
-  { route: '#/custom-dues', label: 'Custom Dues' },
-  { route: '#/payments', label: 'Payments' },
+  { route: '#/dashboard', label: 'Dashboard', icon: 'dashboard' },
+  { route: '#/members', label: 'Members', icon: 'members' },
+  { route: '#/monthly-dues', label: 'Monthly Dues', icon: 'monthlyDues' },
+  { route: '#/custom-dues', label: 'Custom Dues', icon: 'customDues' },
+  { route: '#/payments', label: 'Payments', icon: 'payments' },
   {
     route: '#/ai-bulk',
     label: 'AI Bulk Payments',
+    icon: 'aiBulk',
     roles: ['treasurer', 'payment_recorder'],
   },
-  { route: '#/reports', label: 'Reports' },
-  { route: '#/governance', label: 'Leadership & Admin' },
-  { route: '#/platform', label: 'Platform Admin', platformAdminOnly: true },
-  { route: '#/lookup', label: 'Check my report' },
+  { route: '#/reports', label: 'Reports', icon: 'reports' },
+  { route: '#/governance', label: 'Leadership & Admin', icon: 'governance' },
+  { route: '#/platform', label: 'Platform Admin', icon: 'platform', platformAdminOnly: true },
+  { route: '#/lookup', label: 'Check my report', icon: 'lookup' },
 ];
 
 function getRoute() {
@@ -116,7 +282,14 @@ function getRoute() {
   return hash.split('?')[0];
 }
 
+const SIDEBAR_COLLAPSED_KEY = 'cds_sidebar_collapsed';
+
+function isSidebarCollapsed() {
+  return localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1';
+}
+
 function renderShell(route, group) {
+  const collapsed = isSidebarCollapsed();
   const allowedNav = NAV_ITEMS.filter((item) => {
     if (item.platformAdminOnly) return Boolean(authState.profile?.isPlatformAdmin);
     if (item.roles) return Boolean(group && item.roles.includes(group.role));
@@ -140,16 +313,37 @@ function renderShell(route, group) {
 
   app.innerHTML = `
     <div class="min-h-screen bg-slate-50 lg:flex">
-      <aside id="sidebar" class="hidden w-64 shrink-0 border-r border-slate-200 bg-white lg:flex lg:flex-col">
-        <div class="border-b border-slate-200 px-5 py-4">
-          <p class="text-xs font-semibold uppercase tracking-wider text-teal-700">CDS Manager</p>
-          <p class="mt-0.5 text-sm font-bold text-slate-900 truncate">${escapeHtml(authState.profile?.fullName || authState.user?.email || 'Administrator')}</p>
+      <aside id="sidebar" class="hidden ${collapsed ? 'w-16' : 'w-64'} shrink-0 border-r border-slate-200 bg-white transition-all duration-200 lg:sticky lg:top-0 lg:flex lg:h-dvh lg:flex-col lg:overflow-y-auto">
+        <div id="sidebar-header" class="flex items-center ${collapsed ? 'justify-center px-2' : 'justify-between gap-2 px-4'} border-b border-slate-200 py-4">
+          <div id="sidebar-brand" class="${collapsed ? 'hidden' : 'min-w-0'}">
+            <p class="text-xs font-semibold uppercase tracking-wider text-teal-700">CDS Manager</p>
+            <p class="mt-0.5 text-sm font-bold text-slate-900 truncate">${escapeHtml(authState.profile?.fullName || authState.user?.email || 'Administrator')}</p>
+          </div>
+          <button
+            id="sidebar-collapse-btn"
+            type="button"
+            aria-label="${collapsed ? 'Expand sidebar' : 'Collapse sidebar'}"
+            aria-expanded="${String(!collapsed)}"
+            title="${collapsed ? 'Expand sidebar' : 'Collapse sidebar'}"
+            class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition"
+          >
+            <svg id="sidebar-icon-collapse" class="${collapsed ? 'hidden' : ''} h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect width="18" height="18" x="3" y="3" rx="2"/>
+              <path d="M9 3v18"/>
+              <path d="m16 15-3-3 3-3"/>
+            </svg>
+            <svg id="sidebar-icon-expand" class="${collapsed ? '' : 'hidden'} h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect width="18" height="18" x="3" y="3" rx="2"/>
+              <path d="M9 3v18"/>
+              <path d="m14 9 3 3-3 3"/>
+            </svg>
+          </button>
         </div>
 
         ${
           authState.groups.length > 0
             ? `
-          <div class="border-b border-slate-200 px-4 py-3">
+          <div id="sidebar-group-wrap" class="${collapsed ? 'hidden' : ''} border-b border-slate-200 px-4 py-3">
             <label for="group-select" class="block text-xs font-medium text-slate-500">Active CDS Group</label>
             <select id="group-select" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800">
               ${authState.groups
@@ -172,31 +366,19 @@ function renderShell(route, group) {
                 (item.route === '#/members' && route.startsWith('#/members/')) ||
                 (item.route === '#/payments' && route.startsWith('#/payments/'));
               return `
-                <a href="${item.route}" class="block rounded-lg px-3 py-2 text-sm font-medium ${active ? 'bg-teal-50 text-teal-800 font-semibold' : 'text-slate-700 hover:bg-slate-100'}">
-                  ${escapeHtml(item.label)}
+                <a href="${item.route}" title="${escapeHtml(item.label)}" aria-label="${escapeHtml(item.label)}" class="sidebar-nav-link flex items-center ${collapsed ? 'justify-center px-2 py-2.5' : 'gap-2.5 px-3 py-2'} rounded-lg text-sm font-bold ${active ? 'bg-teal-50 text-teal-800' : 'text-slate-700 hover:bg-slate-100'}">
+                  ${renderNavIcon(item.icon)}
+                  <span class="sidebar-nav-label ${collapsed ? 'hidden' : ''}">${escapeHtml(item.label)}</span>
                 </a>
               `;
             })
             .join('')}
         </nav>
-
-        <div class="border-t border-slate-200 p-4 space-y-2">
-          <button type="button" data-install-app class="${deferredInstallPrompt ? '' : 'hidden'} w-full rounded-lg bg-teal-700 px-3 py-2 text-xs font-semibold text-white hover:bg-teal-800">
-            Install App
-          </button>
-          <button id="logout-btn" type="button" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
-            Sign Out
-          </button>
-        </div>
       </aside>
 
       <div class="flex-1 min-w-0">
         <header class="sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white/95 backdrop-blur px-4 py-2.5 lg:px-8">
-          <div class="min-w-0 lg:hidden">
-            <span class="text-sm font-bold text-teal-700">CDS Dues</span>
-            ${group ? `<p class="truncate text-[11px] text-slate-500">${escapeHtml(group.groupName)}</p>` : ''}
-          </div>
-          <div class="hidden lg:block min-w-0">
+          <div class="min-w-0">
             ${group ? `<p class="text-xs font-medium text-slate-500 truncate">${escapeHtml(group.groupName)}</p>` : ''}
           </div>
 
@@ -215,46 +397,36 @@ function renderShell(route, group) {
                 <path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>
               </svg>
             </button>
-            <button type="button" data-install-app class="${deferredInstallPrompt ? '' : 'hidden'} rounded-lg bg-teal-700 px-2.5 py-1.5 text-xs font-semibold text-white lg:hidden">
-              Install
+
+            <button
+              id="profile-btn"
+              type="button"
+              aria-label="Account profile"
+              aria-expanded="false"
+              aria-controls="profile-popover"
+              class="flex h-8 w-8 items-center justify-center rounded-full bg-teal-700 text-xs font-bold text-white ring-2 ring-teal-100 hover:bg-teal-800 transition"
+            >
+              ${escapeHtml(initials)}
             </button>
 
-            <!-- Desktop: Profile icon + details + Sign Out beside it -->
-            <div class="hidden lg:flex items-center gap-2.5">
-              <button
-                id="desktop-profile-btn"
-                type="button"
-                aria-expanded="false"
-                aria-controls="desktop-profile-popover"
-                class="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/80 px-2.5 py-1.5 text-left hover:bg-slate-100 transition"
-              >
-                <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-teal-700 text-xs font-bold text-white">${escapeHtml(initials)}</span>
-                <span class="max-w-[160px] leading-tight">
-                  <span class="block truncate text-xs font-semibold text-slate-900">${escapeHtml(userName)}</span>
-                  <span class="block truncate text-[10px] capitalize text-slate-500">${escapeHtml(userRole)}</span>
-                </span>
-              </button>
-              <button id="header-logout-btn" type="button" class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
-                Sign Out
-              </button>
-            </div>
-
-            <!-- Mobile: Profile icon (toggles user details + Sign Out) & Menu -->
-            <div class="flex items-center gap-2 lg:hidden">
-              <button
-                id="mobile-profile-btn"
-                type="button"
-                aria-label="Account profile"
-                aria-expanded="false"
-                aria-controls="mobile-profile-popover"
-                class="flex h-8 w-8 items-center justify-center rounded-full bg-teal-700 text-xs font-bold text-white ring-2 ring-teal-100"
-              >
-                ${escapeHtml(initials)}
-              </button>
-              <button id="mobile-menu-btn" type="button" aria-expanded="false" aria-controls="mobile-nav" class="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700">
-                Menu
-              </button>
-            </div>
+            <button
+              id="mobile-menu-btn"
+              type="button"
+              aria-label="Open navigation menu"
+              aria-expanded="false"
+              aria-controls="mobile-nav"
+              class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition lg:hidden"
+            >
+              <svg id="mobile-menu-icon-open" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="4" x2="20" y1="6" y2="6" />
+                <line x1="4" x2="20" y1="12" y2="12" />
+                <line x1="4" x2="20" y1="18" y2="18" />
+              </svg>
+              <svg id="mobile-menu-icon-close" class="hidden h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M18 6 6 18" />
+                <path d="m6 6 12 12" />
+              </svg>
+            </button>
 
             <!-- Profile Popover (Desktop & Mobile) -->
             <div
@@ -278,24 +450,21 @@ function renderShell(route, group) {
                   <dd class="truncate font-medium text-slate-800">${escapeHtml(userGroup)}</dd>
                 </div>
               </dl>
-              <button id="popover-logout-btn" type="button" class="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 lg:hidden">
+              <button id="popover-logout-btn" type="button" class="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100">
                 Sign Out
               </button>
             </div>
           </div>
-        </header>
 
-        <nav id="mobile-nav" class="hidden border-b border-slate-200 bg-white p-3 space-y-1 lg:hidden">
-          ${allowedNav
-            .map(
-              (item) =>
-                `<a href="${item.route}" class="block rounded-lg px-3 py-2 text-sm font-medium ${route === item.route ? 'bg-teal-50 text-teal-800' : 'text-slate-700'}">${escapeHtml(item.label)}</a>`
-            )
-            .join('')}
-          <button id="mobile-logout-btn" type="button" class="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700">
-            Sign Out
-          </button>
-        </nav>
+          <nav id="mobile-nav" aria-label="Mobile navigation" class="hidden absolute inset-x-0 top-full z-40 max-h-[calc(100dvh-4rem)] overflow-y-auto border-b border-slate-200 bg-white p-3 shadow-lg space-y-1 lg:hidden">
+            ${allowedNav
+              .map(
+                (item) =>
+                  `<a href="${item.route}" class="block rounded-lg px-3 py-2 text-sm font-medium ${route === item.route ? 'bg-teal-50 text-teal-800 font-semibold' : 'text-slate-700 hover:bg-slate-100'}">${escapeHtml(item.label)}</a>`
+              )
+              .join('')}
+          </nav>
+        </header>
 
         <main id="view-content" class="mx-auto max-w-7xl p-4 pb-24 sm:p-6 sm:pb-24 lg:p-8 lg:pb-8"></main>
       </div>
@@ -345,9 +514,6 @@ function renderShell(route, group) {
     </div>
   `;
 
-  app.querySelectorAll('[data-install-app]').forEach((btn) => {
-    btn.addEventListener('click', triggerInstall);
-  });
   app.querySelectorAll('[data-theme-toggle]').forEach((btn) => {
     btn.addEventListener('click', toggleTheme);
   });
@@ -361,47 +527,112 @@ function renderShell(route, group) {
   }
 
   const handleLogout = async () => {
+    sessionStorage.removeItem(PWA_SESSION_KEY);
     await signOut();
     window.location.hash = '#/login';
   };
-  app.querySelector('#logout-btn')?.addEventListener('click', handleLogout);
-  app.querySelector('#header-logout-btn')?.addEventListener('click', handleLogout);
   app.querySelector('#popover-logout-btn')?.addEventListener('click', handleLogout);
-  app.querySelector('#mobile-logout-btn')?.addEventListener('click', handleLogout);
 
   const profilePopover = app.querySelector('#profile-popover');
-  const desktopProfileBtn = app.querySelector('#desktop-profile-btn');
-  const mobileProfileBtn = app.querySelector('#mobile-profile-btn');
+  const profileBtn = app.querySelector('#profile-btn');
+  const mobileBtn = app.querySelector('#mobile-menu-btn');
+  const mobileNav = app.querySelector('#mobile-nav');
+  const mobileIconOpen = app.querySelector('#mobile-menu-icon-open');
+  const mobileIconClose = app.querySelector('#mobile-menu-icon-close');
+
+  const closeMobileNav = () => {
+    if (!mobileNav || mobileNav.classList.contains('hidden')) return;
+    mobileNav.classList.add('hidden');
+    mobileBtn?.setAttribute('aria-expanded', 'false');
+    mobileBtn?.setAttribute('aria-label', 'Open navigation menu');
+    mobileIconOpen?.classList.remove('hidden');
+    mobileIconClose?.classList.add('hidden');
+  };
+
+  const closeProfilePopover = () => {
+    if (!profilePopover || profilePopover.classList.contains('hidden')) return;
+    profilePopover.classList.add('hidden');
+    profileBtn?.setAttribute('aria-expanded', 'false');
+  };
+
   const toggleProfilePopover = (e) => {
     e.stopPropagation();
     if (!profilePopover) return;
+    closeMobileNav();
     const isHidden = profilePopover.classList.toggle('hidden');
-    desktopProfileBtn?.setAttribute('aria-expanded', String(!isHidden));
-    mobileProfileBtn?.setAttribute('aria-expanded', String(!isHidden));
+    profileBtn?.setAttribute('aria-expanded', String(!isHidden));
   };
-  desktopProfileBtn?.addEventListener('click', toggleProfilePopover);
-  mobileProfileBtn?.addEventListener('click', toggleProfilePopover);
+  profileBtn?.addEventListener('click', toggleProfilePopover);
   profilePopover?.addEventListener('click', (e) => e.stopPropagation());
+
+  if (mobileBtn && mobileNav) {
+    mobileBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeProfilePopover();
+      const hidden = mobileNav.classList.toggle('hidden');
+      mobileBtn.setAttribute('aria-expanded', String(!hidden));
+      mobileBtn.setAttribute('aria-label', hidden ? 'Open navigation menu' : 'Close navigation menu');
+      mobileIconOpen?.classList.toggle('hidden', !hidden);
+      mobileIconClose?.classList.toggle('hidden', hidden);
+    });
+    mobileNav.addEventListener('click', (e) => e.stopPropagation());
+    mobileNav.querySelectorAll('a').forEach((link) => {
+      link.addEventListener('click', closeMobileNav);
+    });
+  }
+
   document.addEventListener(
     'click',
     () => {
-      if (profilePopover && !profilePopover.classList.contains('hidden')) {
-        profilePopover.classList.add('hidden');
-        desktopProfileBtn?.setAttribute('aria-expanded', 'false');
-        mobileProfileBtn?.setAttribute('aria-expanded', 'false');
-      }
+      closeProfilePopover();
+      closeMobileNav();
     },
     { once: false }
   );
 
-  const mobileBtn = app.querySelector('#mobile-menu-btn');
-  const mobileNav = app.querySelector('#mobile-nav');
-  if (mobileBtn && mobileNav) {
-    mobileBtn.addEventListener('click', () => {
-      const hidden = mobileNav.classList.toggle('hidden');
-      mobileBtn.setAttribute('aria-expanded', String(!hidden));
+  const sidebarEl = app.querySelector('#sidebar');
+  const sidebarHeader = app.querySelector('#sidebar-header');
+  const sidebarBrand = app.querySelector('#sidebar-brand');
+  const sidebarGroupWrap = app.querySelector('#sidebar-group-wrap');
+  const sidebarCollapseBtn = app.querySelector('#sidebar-collapse-btn');
+  const sidebarIconCollapse = app.querySelector('#sidebar-icon-collapse');
+  const sidebarIconExpand = app.querySelector('#sidebar-icon-expand');
+
+  sidebarCollapseBtn?.addEventListener('click', () => {
+    const nextCollapsed = !isSidebarCollapsed();
+    localStorage.setItem(SIDEBAR_COLLAPSED_KEY, nextCollapsed ? '1' : '0');
+
+    sidebarEl?.classList.toggle('w-16', nextCollapsed);
+    sidebarEl?.classList.toggle('w-64', !nextCollapsed);
+
+    sidebarHeader?.classList.toggle('justify-center', nextCollapsed);
+    sidebarHeader?.classList.toggle('px-2', nextCollapsed);
+    sidebarHeader?.classList.toggle('justify-between', !nextCollapsed);
+    sidebarHeader?.classList.toggle('gap-2', !nextCollapsed);
+    sidebarHeader?.classList.toggle('px-4', !nextCollapsed);
+
+    sidebarBrand?.classList.toggle('hidden', nextCollapsed);
+    sidebarBrand?.classList.toggle('min-w-0', !nextCollapsed);
+    sidebarGroupWrap?.classList.toggle('hidden', nextCollapsed);
+
+    sidebarCollapseBtn.setAttribute('aria-expanded', String(!nextCollapsed));
+    sidebarCollapseBtn.setAttribute('aria-label', nextCollapsed ? 'Expand sidebar' : 'Collapse sidebar');
+    sidebarCollapseBtn.setAttribute('title', nextCollapsed ? 'Expand sidebar' : 'Collapse sidebar');
+    sidebarIconCollapse?.classList.toggle('hidden', nextCollapsed);
+    sidebarIconExpand?.classList.toggle('hidden', !nextCollapsed);
+
+    app.querySelectorAll('.sidebar-nav-link').forEach((link) => {
+      link.classList.toggle('justify-center', nextCollapsed);
+      link.classList.toggle('px-2', nextCollapsed);
+      link.classList.toggle('py-2.5', nextCollapsed);
+      link.classList.toggle('gap-2.5', !nextCollapsed);
+      link.classList.toggle('px-3', !nextCollapsed);
+      link.classList.toggle('py-2', !nextCollapsed);
     });
-  }
+    app.querySelectorAll('.sidebar-nav-label').forEach((label) => {
+      label.classList.toggle('hidden', nextCollapsed);
+    });
+  });
 
   const fabBtn = app.querySelector('#mobile-fab-btn');
   if (fabBtn && group) {
@@ -431,7 +662,7 @@ async function renderApp() {
     return;
   }
 
-  if (route === '#/lookup') {
+  if (route === '#/lookup' && !authState.user) {
     renderPublicLookupView(app);
     return;
   }
@@ -452,6 +683,12 @@ async function renderApp() {
 
   const group = getSelectedGroup();
   const content = renderShell(route, group);
+  maybeTriggerPwaReminderOnLogin();
+
+  if (route === '#/lookup') {
+    renderPublicLookupView(content, { embedded: true });
+    return;
+  }
 
   if (route === '#/platform') {
     if (!authState.profile?.isPlatformAdmin) {

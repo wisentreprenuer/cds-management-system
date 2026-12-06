@@ -20,8 +20,8 @@ export async function renderDashboardView(container, group) {
       <div class="space-y-6">
         <div class="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h2 class="text-xl font-bold text-slate-900">Group Dashboard</h2>
-            <p class="text-sm text-slate-600">${escapeHtml(group.groupName)} &middot; Current month: ${escapeHtml(monthLabel)}</p>
+            <h2 class="text-xl font-bold text-slate-900">Dashboard</h2>
+            <p class="text-sm text-slate-600">Current month: ${escapeHtml(monthLabel)}</p>
           </div>
           <div class="flex flex-wrap gap-2">
             ${

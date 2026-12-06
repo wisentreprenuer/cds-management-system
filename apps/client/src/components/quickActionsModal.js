@@ -81,7 +81,7 @@ export function openQuickActionsSheet(group, onActionSuccess) {
         ${
           canRecord
             ? `
-          <button type="button" data-action="record-payment" class="flex flex-col items-start gap-1.5 rounded-xl border border-teal-200 bg-teal-50/70 p-4 text-left hover:bg-teal-100/70">
+          <button type="button" data-action="record-payment" class="quick-action-card flex flex-col items-start gap-1.5 rounded-xl border border-teal-200 bg-teal-50/70 p-4 text-left hover:bg-teal-100/70 transition-colors">
             <span class="rounded-lg bg-teal-700 p-2 text-white">
               <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v12m6-6H6" /></svg>
             </span>
@@ -89,7 +89,7 @@ export function openQuickActionsSheet(group, onActionSuccess) {
             <span class="text-xs text-slate-600">Log cash or transfer</span>
           </button>
 
-          <button type="button" data-action="ai-bulk" class="flex flex-col items-start gap-1.5 rounded-xl border border-slate-200 bg-slate-50 p-4 text-left hover:bg-slate-100">
+          <button type="button" data-action="ai-bulk" class="quick-action-card flex flex-col items-start gap-1.5 rounded-xl border border-slate-200 bg-slate-50 p-4 text-left hover:bg-slate-100 transition-colors">
             <span class="rounded-lg bg-slate-800 p-2 text-white">
               <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
             </span>
@@ -103,7 +103,7 @@ export function openQuickActionsSheet(group, onActionSuccess) {
         ${
           canManage
             ? `
-          <button type="button" data-action="register-member" class="flex flex-col items-start gap-1.5 rounded-xl border border-slate-200 bg-slate-50 p-4 text-left hover:bg-slate-100">
+          <button type="button" data-action="register-member" class="quick-action-card flex flex-col items-start gap-1.5 rounded-xl border border-slate-200 bg-slate-50 p-4 text-left hover:bg-slate-100 transition-colors">
             <span class="rounded-lg bg-indigo-600 p-2 text-white">
               <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" /></svg>
             </span>
@@ -111,7 +111,7 @@ export function openQuickActionsSheet(group, onActionSuccess) {
             <span class="text-xs text-slate-600">Add new Corp Member</span>
           </button>
 
-          <button type="button" data-action="create-custom-due" class="flex flex-col items-start gap-1.5 rounded-xl border border-slate-200 bg-slate-50 p-4 text-left hover:bg-slate-100">
+          <button type="button" data-action="create-custom-due" class="quick-action-card flex flex-col items-start gap-1.5 rounded-xl border border-slate-200 bg-slate-50 p-4 text-left hover:bg-slate-100 transition-colors">
             <span class="rounded-lg bg-amber-600 p-2 text-white">
               <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z" /></svg>
             </span>
@@ -122,12 +122,12 @@ export function openQuickActionsSheet(group, onActionSuccess) {
             : ''
         }
 
-        <button type="button" data-action="reports" class="flex flex-col items-start gap-1.5 rounded-xl border border-slate-200 bg-white p-4 text-left hover:bg-slate-50">
+        <button type="button" data-action="reports" class="quick-action-card flex flex-col items-start gap-1.5 rounded-xl border border-slate-200 bg-white p-4 text-left hover:bg-slate-50 transition-colors">
           <span class="text-sm font-semibold text-slate-900">Reports</span>
           <span class="text-xs text-slate-500">Financial summaries</span>
         </button>
 
-        <button type="button" data-action="governance" class="flex flex-col items-start gap-1.5 rounded-xl border border-slate-200 bg-white p-4 text-left hover:bg-slate-50">
+        <button type="button" data-action="governance" class="quick-action-card flex flex-col items-start gap-1.5 rounded-xl border border-slate-200 bg-white p-4 text-left hover:bg-slate-50 transition-colors">
           <span class="text-sm font-semibold text-slate-900">Leadership & Admin</span>
           <span class="text-xs text-slate-500">Roles & audit trail</span>
         </button>

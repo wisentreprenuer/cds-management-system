@@ -5,6 +5,7 @@ const PUBLIC_NAV_LINKS = [
   { href: '#/report-problem', label: 'Report an Issue' },
   { href: '#/privacy', label: 'Privacy Policy' },
   { href: '#/terms', label: 'Terms of Service' },
+  { href: '#/login', label: 'Admin Login' },
 ];
 
 export function renderPublicHeader({ activeRoute = '#/', variant = 'glass' } = {}) {

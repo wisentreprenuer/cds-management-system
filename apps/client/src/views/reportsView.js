@@ -36,8 +36,8 @@ export async function renderReportsView(container, group) {
             <label for="stmt-code" class="block text-xs font-medium text-slate-600">State Code</label>
             <input id="stmt-code" required autocorrect="off" autocapitalize="characters" placeholder="e.g. TEST001" class="mt-1 block rounded-lg border border-slate-300 px-3 py-2 text-sm" />
           </div>
-          <button type="submit" class="rounded-lg bg-slate-800 px-4 py-2 text-sm font-medium text-white hover:bg-slate-900">Generate Statement</button>
-          <button id="check-owing-btn" type="button" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Check if Owing</button>
+          <button id="generate-statement-btn" type="submit" class="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50 transition-colors">Generate Statement</button>
+          <button id="check-owing-btn" type="button" class="rounded-lg border border-slate-300 bg-slate-50 px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-50 transition-colors">Check if Owing</button>
         </form>
         <div id="member-statement-result"></div>
       </div>
@@ -147,12 +147,17 @@ export async function renderReportsView(container, group) {
     }
   });
 
-  container.querySelector('#check-owing-btn').addEventListener('click', async () => {
+  const checkOwingBtn = container.querySelector('#check-owing-btn');
+  const generateStmtBtn = container.querySelector('#generate-statement-btn');
+
+  checkOwingBtn.addEventListener('click', async () => {
     const code = container.querySelector('#stmt-code').value.trim();
     if (!code) {
       showToast('Enter a State Code first.', 'warning');
       return;
     }
+    checkOwingBtn.disabled = true;
+    checkOwingBtn.textContent = 'Checking...';
     stmtResult.innerHTML = renderLoading('Checking member balance...');
     try {
       const res = await api.getMemberFinancialSummary(group.groupId, code);
@@ -191,12 +196,17 @@ export async function renderReportsView(container, group) {
       `;
     } catch (error) {
       stmtResult.innerHTML = renderError(error.message);
+    } finally {
+      checkOwingBtn.disabled = false;
+      checkOwingBtn.textContent = 'Check if Owing';
     }
   });
 
   container.querySelector('#member-statement-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const code = container.querySelector('#stmt-code').value.trim();
+    generateStmtBtn.disabled = true;
+    generateStmtBtn.textContent = 'Generating...';
     stmtResult.innerHTML = renderLoading('Generating statement...');
     try {
       const res = await api.getMemberFinancialSummary(group.groupId, code);
@@ -270,6 +280,9 @@ export async function renderReportsView(container, group) {
       });
     } catch (error) {
       stmtResult.innerHTML = renderError(error.message);
+    } finally {
+      generateStmtBtn.disabled = false;
+      generateStmtBtn.textContent = 'Generate Statement';
     }
   });
 }
