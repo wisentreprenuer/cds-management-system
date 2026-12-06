@@ -184,7 +184,7 @@ export async function getMonthlyDuesAnalytics({ groupId, month, status, page = 1
     },
 
     financials: {
-      expectedAmount: fromKobo(expectedKobo),
+      expectedAmount: fromKobo(netExpectedKobo < 0n ? 0n : netExpectedKobo),
       waivedAmount: fromKobo(waivedKobo),
       collectedAmount: fromKobo(collectedKobo),
       outstandingAmount: fromKobo(outstandingKobo < 0n ? 0n : outstandingKobo),
@@ -295,7 +295,8 @@ export async function getGroupDashboardSummary({ groupId, month }) {
     }
   }
 
-  const totalOutstandingKobo = totalDueKobo - totalWaivedKobo - totalCollectedKobo;
+  const totalNetDueKobo = totalDueKobo - totalWaivedKobo;
+  const totalOutstandingKobo = totalNetDueKobo - totalCollectedKobo;
 
   return {
     currentMonth: targetMonth,
@@ -306,7 +307,7 @@ export async function getGroupDashboardSummary({ groupId, month }) {
       compliance: monthlyAnalytics.compliance,
     },
     overallFinancials: {
-      totalAmountDue: fromKobo(totalDueKobo),
+      totalAmountDue: fromKobo(totalNetDueKobo < 0n ? 0n : totalNetDueKobo),
       totalAmountWaived: fromKobo(totalWaivedKobo),
       totalAmountCollected: fromKobo(totalCollectedKobo),
       totalOutstanding: fromKobo(totalOutstandingKobo < 0n ? 0n : totalOutstandingKobo),
