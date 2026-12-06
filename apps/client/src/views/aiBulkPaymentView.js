@@ -13,23 +13,13 @@ export function renderAiBulkPaymentView(container, group) {
       </div>
 
       <form id="ai-parse-form" class="rounded-xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
-        <div class="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label for="ai-provider" class="block text-xs font-medium text-slate-600">LLM Provider</label>
-            <select id="ai-provider" name="provider" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
-              <option value="gemini">Google Gemini</option>
-              <option value="groq">Groq</option>
-              <option value="cloudflare">Cloudflare Workers AI</option>
-            </select>
-          </div>
-          <div>
-            <label for="ai-method" class="block text-xs font-medium text-slate-600">Default Payment Method</label>
-            <select id="ai-method" name="paymentMethod" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
-              <option value="bank_transfer">Bank Transfer</option>
-              <option value="cash">Cash</option>
-              <option value="pos">POS</option>
-            </select>
-          </div>
+        <div class="max-w-xs">
+          <label for="ai-method" class="block text-xs font-medium text-slate-600">Default Payment Method</label>
+          <select id="ai-method" name="paymentMethod" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+            <option value="bank_transfer">Bank Transfer</option>
+            <option value="cash">Cash</option>
+            <option value="pos">POS</option>
+          </select>
         </div>
 
         <div>
@@ -79,7 +69,7 @@ export function renderAiBulkPaymentView(container, group) {
     try {
       const res = await api.aiParseBulkPayments(group.groupId, {
         text: fd.get('text'),
-        provider: fd.get('provider'),
+        provider: 'gemini',
         paymentMethod: fd.get('paymentMethod'),
       });
       latestPreview = res.data;
@@ -98,7 +88,7 @@ export function renderAiBulkPaymentView(container, group) {
       <div class="rounded-xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
           <div>
-            <h3 class="text-base font-bold text-slate-900">Validation Preview (${escapeHtml(preview.provider)})</h3>
+            <h3 class="text-base font-bold text-slate-900">Validation Preview</h3>
             <p class="text-xs text-slate-600">${preview.summary.readyCount} ready to execute &middot; ${preview.summary.errorCount} with errors</p>
           </div>
           <button id="ai-approve-btn" type="button" ${preview.summary.readyCount === 0 ? 'disabled' : ''} class="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-40">

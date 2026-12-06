@@ -75,11 +75,11 @@ export async function renderPaymentsView(container, group) {
               <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
                 <p class="text-xs font-semibold text-slate-900">What is this payment for?</p>
                 <div class="flex flex-wrap gap-2 text-xs font-medium text-slate-700">
-                  <label class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1 cursor-pointer transition hover:border-slate-400 has-[:checked]:border-teal-600 has-[:checked]:bg-teal-50 has-[:checked]:text-teal-900 has-[:checked]:font-semibold">
+                  <label class="due-category-option inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-1.5 cursor-pointer transition hover:border-slate-400 has-[:checked]:border-teal-600 has-[:checked]:bg-teal-50 has-[:checked]:text-teal-900 has-[:checked]:font-semibold">
                     <input type="radio" name="dueCategory" value="monthly" checked class="accent-teal-700" />
                     <span>Monthly Dues (Month)</span>
                   </label>
-                  <label class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1 cursor-pointer transition hover:border-slate-400 has-[:checked]:border-teal-600 has-[:checked]:bg-teal-50 has-[:checked]:text-teal-900 has-[:checked]:font-semibold">
+                  <label class="due-category-option inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-1.5 cursor-pointer transition hover:border-slate-400 has-[:checked]:border-teal-600 has-[:checked]:bg-teal-50 has-[:checked]:text-teal-900 has-[:checked]:font-semibold">
                     <input type="radio" name="dueCategory" value="custom" class="accent-teal-700" />
                     <span>Custom Due</span>
                   </label>

@@ -76,12 +76,12 @@ export async function renderMembersView(container, group) {
           : ''
       }
 
-      <div class="flex flex-wrap gap-2 border-b border-slate-200 pb-2">
-        <button type="button" data-member-tab="all" class="member-tab-btn rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white">All Members</button>
-        <button type="button" data-member-tab="clearance" class="member-tab-btn rounded-lg bg-white border border-slate-300 px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Passing-Out &amp; Clearance</button>
+      <div role="tablist" aria-label="Member views" class="flex flex-wrap gap-2 border-b border-slate-200 pb-2">
+        <button type="button" role="tab" aria-selected="true" aria-controls="all-members-panel" data-member-tab="all" class="member-tab-btn rounded-lg bg-teal-700 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-teal-800 transition-colors">All Members</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="clearance-panel" data-member-tab="clearance" class="member-tab-btn rounded-lg bg-white border border-slate-300 px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors">Passing-Out &amp; Clearance</button>
       </div>
 
-      <div id="all-members-panel" class="space-y-4">
+      <div id="all-members-panel" role="tabpanel" class="space-y-4">
         <search>
           <form id="member-filter-form" class="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
             <div class="min-w-[200px] flex-1">
@@ -107,7 +107,7 @@ export async function renderMembersView(container, group) {
         <div id="members-table-container"></div>
       </div>
 
-      <div id="clearance-panel" class="hidden space-y-4">
+      <div id="clearance-panel" role="tabpanel" class="hidden space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
           <div>
             <h3 class="text-sm font-semibold text-slate-900">Passing-Out &amp; Treasurer Clearance</h3>
@@ -375,25 +375,35 @@ export async function renderMembersView(container, group) {
     }
   }
 
+  function syncMemberTabs() {
+    container.querySelectorAll('.member-tab-btn').forEach((b) => {
+      const active = b.dataset.memberTab === state.tab;
+      b.setAttribute('aria-selected', active ? 'true' : 'false');
+      b.classList.toggle('bg-teal-700', active);
+      b.classList.toggle('text-white', active);
+      b.classList.toggle('shadow-xs', active);
+      b.classList.toggle('hover:bg-teal-800', active);
+      b.classList.toggle('bg-white', !active);
+      b.classList.toggle('border', !active);
+      b.classList.toggle('border-slate-300', !active);
+      b.classList.toggle('text-slate-700', !active);
+      b.classList.toggle('hover:bg-slate-50', !active);
+    });
+    allPanel.classList.toggle('hidden', state.tab !== 'all');
+    clearancePanel.classList.toggle('hidden', state.tab !== 'clearance');
+  }
+
   container.querySelectorAll('.member-tab-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.tab = btn.dataset.memberTab;
-      container.querySelectorAll('.member-tab-btn').forEach((b) => {
-        const active = b.dataset.memberTab === state.tab;
-        b.classList.toggle('bg-slate-900', active);
-        b.classList.toggle('text-white', active);
-        b.classList.toggle('bg-white', !active);
-        b.classList.toggle('border', !active);
-        b.classList.toggle('border-slate-300', !active);
-        b.classList.toggle('text-slate-700', !active);
-      });
-      allPanel.classList.toggle('hidden', state.tab !== 'all');
-      clearancePanel.classList.toggle('hidden', state.tab !== 'clearance');
+      syncMemberTabs();
       if (state.tab === 'clearance') {
         loadClearance();
       }
     });
   });
+
+  syncMemberTabs();
 
   container.querySelector('#clearance-filter-select').addEventListener('change', (e) => {
     state.clearanceFilter = e.target.value;
