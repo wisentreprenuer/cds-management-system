@@ -109,10 +109,19 @@ export async function onboardCdsGroup({
   if (dueError) throw dueError;
 
   const currentMonthStart = `${new Date().toISOString().slice(0, 7)}-01`;
+  const ownerJoinedMonthStart =
+    owner?.joinedOn && /^\d{4}-\d{2}-\d{2}$/.test(owner.joinedOn)
+      ? `${owner.joinedOn.slice(0, 7)}-01`
+      : null;
+  const effectiveFrom =
+    ownerJoinedMonthStart && ownerJoinedMonthStart < currentMonthStart
+      ? ownerJoinedMonthStart
+      : currentMonthStart;
+
   const { error: historyError } = await supabase.from('due_amount_history').insert({
     due_id: monthlyDue.id,
     amount: formattedAmount,
-    effective_from: currentMonthStart,
+    effective_from: effectiveFrom,
     created_by: actorId,
   });
 
@@ -133,7 +142,10 @@ export async function onboardCdsGroup({
     });
 
     if (authError) {
-      const err = new Error(`Group created, but leader account failed: ${authError.message}`);
+      await supabase.from('due_amount_history').delete().eq('due_id', monthlyDue.id);
+      await supabase.from('dues').delete().eq('id', monthlyDue.id);
+      await supabase.from('cds_groups').delete().eq('id', group.id);
+      const err = new Error(`Leader account failed: ${authError.message}`);
       err.statusCode = 400;
       throw err;
     }
@@ -151,6 +163,9 @@ export async function onboardCdsGroup({
 
     if (memberRpcError) {
       await supabase.auth.admin.deleteUser(authData.user.id).catch(() => {});
+      await supabase.from('due_amount_history').delete().eq('due_id', monthlyDue.id);
+      await supabase.from('dues').delete().eq('id', monthlyDue.id);
+      await supabase.from('cds_groups').delete().eq('id', group.id);
       throw memberRpcError;
     }
 
