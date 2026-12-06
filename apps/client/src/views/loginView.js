@@ -39,7 +39,13 @@ export function renderLoginView(container) {
           <div id="login-error" aria-live="polite"></div>
 
           <div>
-            <label for="login-email" class="block text-sm font-medium text-slate-100">Email</label>
+            <label for="login-email" class="inline-flex items-center gap-1.5 text-sm font-medium text-slate-100">
+              <svg class="h-4 w-4 text-teal-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect width="20" height="16" x="2" y="4" rx="2" />
+                <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+              </svg>
+              <span>Email</span>
+            </label>
             <input
               id="login-email"
               name="email"
@@ -54,7 +60,13 @@ export function renderLoginView(container) {
           </div>
 
           <div>
-            <label for="login-password" class="block text-sm font-medium text-slate-100">Password</label>
+            <label for="login-password" class="inline-flex items-center gap-1.5 text-sm font-medium text-slate-100">
+              <svg class="h-4 w-4 text-teal-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+              </svg>
+              <span>Password</span>
+            </label>
             <div class="relative mt-1.5">
               <input
                 id="login-password"

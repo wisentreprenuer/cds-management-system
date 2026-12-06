@@ -1,7 +1,7 @@
 {
-  "name": "CDS Dues Management System",
-  "short_name": "CDS Dues",
-  "description": "NYSC Community Development Service (CDS) membership, monthly dues, custom dues, and payment tracking.",
+  "name": "CDS Report",
+  "short_name": "CDS Report",
+  "description": "NYSC Community Development Service (CDS) activity, dues, clearance, and printable report platform.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

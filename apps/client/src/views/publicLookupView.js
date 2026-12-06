@@ -8,32 +8,31 @@ import {
   statusBadge,
 } from '../utils/format.js';
 import { renderError, renderKpiCard } from '../components/ui.js';
+import { bindPublicHeaderEvents, renderPublicHeader } from '../components/publicHeader.js';
 
 export function renderPublicLookupView(container) {
   container.innerHTML = `
-    <div class="min-h-screen bg-slate-50 px-4 py-8 sm:px-6 lg:px-8">
-      <div class="mx-auto max-w-4xl">
-        <div class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5">
-          <div>
-            <p class="text-xs font-semibold uppercase tracking-wider text-teal-700">NYSC CDS Dues System</p>
-            <h1 class="mt-1 text-2xl font-bold text-slate-900">Public Member Dues Lookup</h1>
-            <p class="mt-1 text-sm text-slate-600">Check your monthly and custom CDS dues balance using your State Code and the last 4 digits of your Call-up Number.</p>
-          </div>
-          <div class="flex items-center gap-2">
-            <a href="#/" class="inline-flex items-center rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
-              Home
-            </a>
-            <a href="#/login" class="inline-flex items-center rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800">
-              Admin Login
-            </a>
-          </div>
+    <div
+      class="relative flex min-h-dvh w-full flex-col bg-slate-950 bg-cover bg-center bg-no-repeat px-4 pt-3 pb-8 sm:px-8 lg:px-12"
+      style="background-image: url('/images/cds-hero-bg.jpg');"
+    >
+      <div class="fixed inset-0 bg-gradient-to-b from-slate-950/75 via-slate-950/70 to-slate-950/90 backdrop-blur-xs" aria-hidden="true"></div>
+
+      <div class="relative z-20 w-full">
+        ${renderPublicHeader({ activeRoute: '#/lookup', variant: 'glass' })}
+      </div>
+
+      <div class="relative z-10 mx-auto my-auto w-full max-w-2xl pt-6">
+        <div class="text-center">
+          <h1 class="text-2xl font-bold text-white sm:text-3xl">Check Your CDS Report</h1>
+          <p class="mt-2 text-sm text-slate-200">Check your monthly and custom CDS dues balance using your State Code and the last 4 digits of your Call-up Number.</p>
         </div>
 
-        <form id="public-lookup-form" class="mt-6 rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
-          <div class="grid gap-4 sm:grid-cols-2">
+        <form id="public-lookup-form" class="mt-6 rounded-2xl border border-white/20 bg-white/10 backdrop-blur-md p-6 shadow-xl shadow-slate-950/30 space-y-4">
+          <div class="space-y-4">
             <div>
-              <label for="lookup-identifier" class="block text-sm font-medium text-slate-700">
-                State Code <span class="text-rose-600" aria-hidden="true">*</span>
+              <label for="lookup-identifier" class="block text-sm font-medium text-slate-100">
+                State Code <span class="text-rose-400" aria-hidden="true">*</span>
               </label>
               <input
                 id="lookup-identifier"
@@ -44,13 +43,13 @@ export function renderPublicLookupView(container) {
                 autocapitalize="characters"
                 spellcheck="false"
                 placeholder="e.g. TEST001"
-                class="mt-1.5 block w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400"
+                class="mt-1.5 block w-full rounded-xl border border-white/25 bg-white/15 px-3.5 py-2.5 text-sm text-white placeholder:text-slate-300 backdrop-blur-xs focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-400/40"
               />
             </div>
 
             <div>
-              <label for="lookup-last4" class="block text-sm font-medium text-slate-700">
-                Last 4 Digits of Call-up Number <span class="text-rose-600" aria-hidden="true">*</span>
+              <label for="lookup-last4" class="block text-sm font-medium text-slate-100">
+                Last 4 Digits of Call-up Number <span class="text-rose-400" aria-hidden="true">*</span>
               </label>
               <input
                 id="lookup-last4"
@@ -62,16 +61,16 @@ export function renderPublicLookupView(container) {
                 required
                 autocorrect="off"
                 placeholder="e.g. 1234"
-                class="mt-1.5 block w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400"
+                class="mt-1.5 block w-full rounded-xl border border-white/25 bg-white/15 px-3.5 py-2.5 text-sm text-white placeholder:text-slate-300 backdrop-blur-xs focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-400/40"
               />
             </div>
           </div>
 
-          <div class="mt-5 flex items-center gap-3">
+          <div class="pt-1">
             <button
               id="lookup-submit-btn"
               type="submit"
-              class="inline-flex items-center justify-center rounded-lg bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
+              class="w-full inline-flex items-center justify-center rounded-xl bg-teal-600 px-7 py-2.5 text-sm font-semibold text-white shadow-lg shadow-teal-950/30 hover:bg-teal-500 disabled:opacity-60 transition"
             >
               Check My Report
             </button>
@@ -82,6 +81,8 @@ export function renderPublicLookupView(container) {
       </div>
     </div>
   `;
+
+  bindPublicHeaderEvents(container);
 
   const form = container.querySelector('#public-lookup-form');
   const identifierInput = container.querySelector('#lookup-identifier');
