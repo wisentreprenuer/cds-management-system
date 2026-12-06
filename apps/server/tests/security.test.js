@@ -75,7 +75,7 @@ test('public lookup rejects unknown member without leaking internal errors', asy
 
 test('requirePlatformAdmin blocks non-platform-admin users with 403', async () => {
   const req = {
-    user: { id: '071adc84-502d-41d1-bd63-8482c9926f9f' },
+    user: { id: '00000000-0000-0000-0000-000000000000' },
   };
   const res = createMockRes();
   let nextCalled = false;

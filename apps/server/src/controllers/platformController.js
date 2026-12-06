@@ -17,7 +17,7 @@ export async function getPlatformGroupsController(req, res, next) {
 
 export async function createPlatformGroupController(req, res, next) {
   try {
-    const { name, description, lgaId, monthlyDueAmount = 500 } = req.body;
+    const { name, description, lgaId, monthlyDueAmount = 500, owner } = req.body;
 
     if (typeof name !== 'string' || !name.trim()) {
       return res.status(400).json({
@@ -33,11 +33,40 @@ export async function createPlatformGroupController(req, res, next) {
       });
     }
 
+    if (owner && owner.email) {
+      const requiredOwnerFields = [
+        'email',
+        'password',
+        'fullName',
+        'stateCode',
+        'callUpNumber',
+        'phoneNumber',
+        'joinedOn',
+        'serviceEndDate',
+      ];
+      const missing = requiredOwnerFields.filter(
+        (field) => typeof owner[field] !== 'string' || !owner[field].trim()
+      );
+      if (missing.length > 0) {
+        return res.status(400).json({
+          status: 'error',
+          message: `Missing required group leader fields: ${missing.join(', ')}.`,
+        });
+      }
+      if (owner.password.length < 6) {
+        return res.status(400).json({
+          status: 'error',
+          message: 'Leader password must be at least 6 characters.',
+        });
+      }
+    }
+
     const group = await onboardCdsGroup({
       name,
       description,
       lgaId,
       monthlyDueAmount,
+      owner,
       actorId: req.user.id,
     });
 

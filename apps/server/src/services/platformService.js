@@ -54,6 +54,7 @@ export async function onboardCdsGroup({
   description,
   lgaId,
   monthlyDueAmount = 500,
+  owner = null,
   actorId,
 }) {
   const amountKobo = toKobo(monthlyDueAmount, 'Monthly due amount');
@@ -117,6 +118,86 @@ export async function onboardCdsGroup({
 
   if (historyError) throw historyError;
 
+  let onboardedOwner = null;
+
+  if (owner && owner.email) {
+    const normalizedEmail = owner.email.trim().toLowerCase();
+
+    const { data: authData, error: authError } = await supabase.auth.admin.createUser({
+      email: normalizedEmail,
+      password: owner.password,
+      email_confirm: true,
+      user_metadata: {
+        full_name: owner.fullName.trim(),
+      },
+    });
+
+    if (authError) {
+      const err = new Error(`Group created, but leader account failed: ${authError.message}`);
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const { error: memberRpcError } = await supabase.rpc('register_cds_member', {
+      p_state_code: owner.stateCode.trim().toUpperCase(),
+      p_call_up_number: owner.callUpNumber.trim().toUpperCase(),
+      p_registration_number: null,
+      p_full_name: owner.fullName.trim(),
+      p_phone_number: owner.phoneNumber.trim(),
+      p_group_id: group.id,
+      p_joined_on: owner.joinedOn,
+      p_service_end_date: owner.serviceEndDate,
+    });
+
+    if (memberRpcError) {
+      await supabase.auth.admin.deleteUser(authData.user.id).catch(() => {});
+      throw memberRpcError;
+    }
+
+    const { data: memberRow, error: memberLookupError } = await supabase
+      .from('members')
+      .select('id')
+      .eq('state_code', owner.stateCode.trim().toUpperCase())
+      .single();
+
+    if (memberLookupError) throw memberLookupError;
+
+    const { data: membershipRow, error: membershipLookupError } = await supabase
+      .from('memberships')
+      .select('id')
+      .eq('member_id', memberRow.id)
+      .eq('cds_group_id', group.id)
+      .eq('status', 'active')
+      .single();
+
+    if (membershipLookupError) throw membershipLookupError;
+
+    const { error: profileError } = await supabase.from('profiles').insert({
+      id: authData.user.id,
+      member_id: memberRow.id,
+      full_name: owner.fullName.trim(),
+      is_platform_admin: false,
+    });
+
+    if (profileError) throw profileError;
+
+    const { error: adminRoleError } = await supabase.from('cds_group_admins').insert({
+      membership_id: membershipRow.id,
+      role: 'owner',
+      granted_by: actorId,
+    });
+
+    if (adminRoleError) throw adminRoleError;
+
+    onboardedOwner = {
+      userId: authData.user.id,
+      email: normalizedEmail,
+      stateCode: owner.stateCode.trim().toUpperCase(),
+      fullName: owner.fullName.trim(),
+      role: 'owner',
+    };
+  }
+
   const { error: auditError } = await supabase.from('audit_logs').insert({
     cds_group_id: group.id,
     actor_id: actorId,
@@ -127,6 +208,7 @@ export async function onboardCdsGroup({
       name: group.name,
       lga_id: lgaId,
       initial_monthly_due: formattedAmount,
+      owner_email: onboardedOwner?.email ?? null,
     },
   });
 
@@ -141,6 +223,7 @@ export async function onboardCdsGroup({
     lgaId: group.lga_id,
     lgaName: lga.name,
     initialMonthlyDue: formattedAmount,
+    owner: onboardedOwner,
     createdAt: group.created_at,
   };
 }

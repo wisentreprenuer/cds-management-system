@@ -40,6 +40,46 @@ export async function renderPlatformView(container) {
             <input id="plat-desc" name="description" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
           </div>
         </div>
+
+        <fieldset class="rounded-lg border border-slate-200 bg-slate-50/60 p-4 space-y-3">
+          <legend class="px-1 text-xs font-semibold uppercase text-slate-600">Initial Group Leader / Owner Login (Optional)</legend>
+          <p class="text-xs text-slate-500">Provide the CDS leader's email and details to create their login account and assign them as group <strong>owner</strong>.</p>
+          <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div>
+              <label for="own-email" class="block text-xs font-medium text-slate-600">Leader Email</label>
+              <input id="own-email" name="ownerEmail" type="email" autocomplete="off" placeholder="leader@example.com" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label for="own-pass" class="block text-xs font-medium text-slate-600">Temporary Password</label>
+              <input id="own-pass" name="ownerPassword" type="password" minlength="6" autocomplete="new-password" placeholder="Min 6 chars" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label for="own-name" class="block text-xs font-medium text-slate-600">Full Name</label>
+              <input id="own-name" name="ownerFullName" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label for="own-phone" class="block text-xs font-medium text-slate-600">Phone Number</label>
+              <input id="own-phone" name="ownerPhoneNumber" type="tel" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label for="own-code" class="block text-xs font-medium text-slate-600">State Code</label>
+              <input id="own-code" name="ownerStateCode" autocorrect="off" autocapitalize="characters" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label for="own-callup" class="block text-xs font-medium text-slate-600">Call-up Number</label>
+              <input id="own-callup" name="ownerCallUpNumber" autocorrect="off" autocapitalize="characters" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label for="own-joined" class="block text-xs font-medium text-slate-600">Joined Date</label>
+              <input id="own-joined" name="ownerJoinedOn" type="date" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label for="own-end" class="block text-xs font-medium text-slate-600">Passing-Out Date</label>
+              <input id="own-end" name="ownerServiceEndDate" type="date" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
+            </div>
+          </div>
+        </fieldset>
+
         <div class="flex justify-end">
           <button id="plat-submit-btn" type="submit" class="rounded-lg bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-teal-800">Onboard CDS Group</button>
         </div>
@@ -158,12 +198,27 @@ export async function renderPlatformView(container) {
     btn.disabled = true;
     btn.textContent = 'Onboarding...';
     const fd = new FormData(form);
+    const ownerEmail = String(fd.get('ownerEmail') || '').trim();
+    const owner = ownerEmail
+      ? {
+          email: ownerEmail,
+          password: String(fd.get('ownerPassword') || ''),
+          fullName: String(fd.get('ownerFullName') || '').trim(),
+          phoneNumber: String(fd.get('ownerPhoneNumber') || '').trim(),
+          stateCode: String(fd.get('ownerStateCode') || '').trim(),
+          callUpNumber: String(fd.get('ownerCallUpNumber') || '').trim(),
+          joinedOn: String(fd.get('ownerJoinedOn') || ''),
+          serviceEndDate: String(fd.get('ownerServiceEndDate') || ''),
+        }
+      : undefined;
+
     try {
       const res = await api.createPlatformGroup({
         name: fd.get('name'),
         description: fd.get('description') || undefined,
         lgaId: fd.get('lgaId'),
         monthlyDueAmount: Number(fd.get('monthlyDueAmount')),
+        owner,
       });
       showToast('CDS group onboarded successfully.');
       form.reset();
