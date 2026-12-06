@@ -205,8 +205,7 @@ export async function renderMembersView(container, group) {
             <table class="min-w-full divide-y divide-slate-200 text-left text-sm">
               <thead class="bg-slate-50 text-xs font-semibold uppercase text-slate-600">
                 <tr>
-                  <th scope="col" class="px-4 py-3">State Code</th>
-                  <th scope="col" class="px-4 py-3">Full Name</th>
+                  <th scope="col" class="px-4 py-3">Member</th>
                   <th scope="col" class="px-4 py-3">Status</th>
                   <th scope="col" class="px-4 py-3">Action</th>
                 </tr>
@@ -216,8 +215,7 @@ export async function renderMembersView(container, group) {
                   .map(
                     (m) => `
                   <tr>
-                    <td class="px-4 py-3 font-semibold text-slate-900 whitespace-nowrap">${escapeHtml(m.members.state_code)}</td>
-                    <td class="px-4 py-3 text-slate-900">${escapeHtml(m.members.full_name)}</td>
+                    <td class="px-4 py-3 whitespace-nowrap"><span class="font-semibold text-slate-900">${escapeHtml(m.members.state_code)}</span><br><span class="text-xs text-slate-500">${escapeHtml(m.members.full_name || '—')}</span></td>
                     <td class="px-4 py-3 whitespace-nowrap">${statusBadge(m.status)}</td>
                     <td class="px-4 py-3 whitespace-nowrap">
                       <button
@@ -307,8 +305,7 @@ export async function renderMembersView(container, group) {
               <table class="min-w-full divide-y divide-slate-200 text-left text-sm">
                 <thead class="bg-slate-50 text-xs font-semibold uppercase text-slate-600">
                   <tr>
-                    <th scope="col" class="px-4 py-3">State Code</th>
-                    <th scope="col" class="px-4 py-3">Full Name</th>
+                    <th scope="col" class="px-4 py-3">Member</th>
                     <th scope="col" class="px-4 py-3">Passing-Out Date</th>
                     <th scope="col" class="px-4 py-3">Stage</th>
                     <th scope="col" class="px-4 py-3">Outstanding</th>
@@ -321,8 +318,7 @@ export async function renderMembersView(container, group) {
                     .map(
                       (m) => `
                     <tr>
-                      <td class="px-4 py-3 font-semibold text-slate-900 whitespace-nowrap">${escapeHtml(m.stateCode)}</td>
-                      <td class="px-4 py-3 text-slate-900">${escapeHtml(m.fullName)}</td>
+                      <td class="px-4 py-3 whitespace-nowrap"><span class="font-semibold text-slate-900">${escapeHtml(m.stateCode)}</span><br><span class="text-xs text-slate-500">${escapeHtml(m.fullName || '—')}</span></td>
                       <td class="px-4 py-3 text-slate-600 whitespace-nowrap">${escapeHtml(formatDate(m.serviceEndDate))}</td>
                       <td class="px-4 py-3 whitespace-nowrap">
                         ${

@@ -181,8 +181,7 @@ export async function renderCustomDuesView(container, group) {
             <table class="min-w-full divide-y divide-slate-200 text-left text-sm">
               <thead class="bg-slate-50 text-xs font-semibold uppercase text-slate-600">
                 <tr>
-                  <th scope="col" class="px-4 py-3">State Code</th>
-                  <th scope="col" class="px-4 py-3">Member Name</th>
+                  <th scope="col" class="px-4 py-3">Member</th>
                   <th scope="col" class="px-4 py-3">Amount Due</th>
                   <th scope="col" class="px-4 py-3">Paid</th>
                   <th scope="col" class="px-4 py-3">Outstanding</th>
@@ -194,8 +193,7 @@ export async function renderCustomDuesView(container, group) {
                   .map(
                     (o) => `
                   <tr>
-                    <td class="px-4 py-3 font-semibold text-slate-900">${escapeHtml(o.stateCode)}</td>
-                    <td class="px-4 py-3 text-slate-900">${escapeHtml(o.fullName)}</td>
+                    <td class="px-4 py-3 whitespace-nowrap"><span class="font-semibold text-slate-900">${escapeHtml(o.stateCode)}</span><br><span class="text-xs text-slate-500">${escapeHtml(o.fullName || '—')}</span></td>
                     <td class="px-4 py-3">${escapeHtml(formatNetDue(o.amountDue, o.amountWaived))}</td>
                     <td class="px-4 py-3 text-emerald-700">${escapeHtml(formatNaira(o.amountPaid))}</td>
                     <td class="px-4 py-3 font-semibold">${escapeHtml(formatNaira(o.outstandingBalance))}</td>

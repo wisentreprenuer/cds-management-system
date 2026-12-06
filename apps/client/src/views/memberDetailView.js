@@ -1,5 +1,6 @@
 import { api } from '../api/client.js';
 import { escapeHtml, formatDate, formatNaira, formatNetDue, statusBadge } from '../utils/format.js';
+import { downloadMemberStatementPdf } from '../utils/pdfReports.js';
 import { renderEmpty, renderError, renderLoading, showToast } from '../components/ui.js';
 
 export async function renderMemberDetailView(container, group, membershipId) {
@@ -66,6 +67,7 @@ export async function renderMemberDetailView(container, group, membershipId) {
                     ? `<button id="clear-member-btn" type="button" ${totalOutstanding > 0 ? 'disabled title="Member must settle all outstanding dues before clearance"' : ''} class="rounded-lg bg-teal-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-40 disabled:cursor-not-allowed">Clear Member</button>`
                     : ''
                 }
+                <button id="download-member-detail-pdf-btn" type="button" class="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Download Report (PDF)</button>
               </div>
             </div>
 
@@ -225,6 +227,32 @@ export async function renderMemberDetailView(container, group, membershipId) {
           </div>
         </div>
       `;
+
+      container.querySelector('#download-member-detail-pdf-btn')?.addEventListener('click', async (e) => {
+        const pdfBtn = e.currentTarget;
+        pdfBtn.disabled = true;
+        pdfBtn.textContent = 'Generating PDF...';
+        try {
+          await downloadMemberStatementPdf({
+            groupName: group.groupName,
+            lgaName: group.lgaName,
+            stateName: group.stateName,
+            member: {
+              stateCode: d.members.state_code,
+              fullName: d.members.full_name,
+              membershipStatus: d.status,
+            },
+            obligations: fin.obligations,
+            payments: fin.payments,
+          });
+          showToast('Member report PDF downloaded.');
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          pdfBtn.disabled = false;
+          pdfBtn.textContent = 'Download Report (PDF)';
+        }
+      });
 
       if (canClear) {
         const clearBtn = container.querySelector('#clear-member-btn');

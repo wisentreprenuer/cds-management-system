@@ -4,12 +4,29 @@ import { renderError } from '../components/ui.js';
 
 export function renderLoginView(container) {
   container.innerHTML = `
-    <div class="flex min-h-screen flex-col justify-center bg-slate-50 px-4 py-12 sm:px-6 lg:px-8">
-      <div class="mx-auto w-full max-w-md">
+    <div
+      class="relative flex min-h-dvh w-full flex-col bg-slate-950 bg-cover bg-center bg-no-repeat px-4 pt-3 pb-8 sm:px-8 lg:px-12"
+      style="background-image: url('/images/cds-hero-bg.jpg');"
+    >
+      <div class="fixed inset-0 bg-gradient-to-b from-slate-950/75 via-slate-950/70 to-slate-950/90 backdrop-blur-xs" aria-hidden="true"></div>
+
+      <div class="relative z-10 w-full max-w-4xl mx-auto">
+        <a
+          href="#/"
+          class="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/15 px-3.5 py-2 text-xs font-semibold text-white backdrop-blur-md hover:bg-white/25 transition"
+        >
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
+          </svg>
+          Back to Home
+        </a>
+      </div>
+
+      <div class="relative z-10 mx-auto my-auto w-full max-w-md space-y-6 pt-6">
         <div class="text-center">
-          <p class="text-xs font-semibold uppercase tracking-wider text-teal-700">NYSC CDS Management</p>
-          <h1 class="mt-2 text-2xl font-bold text-slate-900">Administrator Sign In</h1>
-          <p class="mt-1 text-sm text-slate-600">Sign in to manage members, dues, and payments.</p>
+          <p class="text-xs font-semibold uppercase tracking-wider text-teal-300">CDS Management</p>
+          <h1 class="mt-2 text-2xl font-bold text-white">Administrator Sign In</h1>
+          <p class="mt-1 text-sm text-slate-200">Sign in to manage your CDS members, dues, and payments.</p>
         </div>
 
         ${
@@ -18,11 +35,11 @@ export function renderLoginView(container) {
             : ''
         }
 
-        <form id="login-form" class="mt-6 rounded-xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
+        <form id="login-form" class="mt-6 rounded-2xl border border-white/20 bg-white/10 backdrop-blur-md p-6 shadow-xl shadow-slate-950/30 space-y-4">
           <div id="login-error" aria-live="polite"></div>
 
           <div>
-            <label for="login-email" class="block text-sm font-medium text-slate-700">Email</label>
+            <label for="login-email" class="block text-sm font-medium text-slate-100">Email</label>
             <input
               id="login-email"
               name="email"
@@ -32,44 +49,54 @@ export function renderLoginView(container) {
               autocorrect="off"
               autocapitalize="none"
               spellcheck="false"
-              class="mt-1.5 block w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900"
+              class="mt-1.5 block w-full rounded-xl border border-white/25 bg-white/15 px-3.5 py-2.5 text-sm text-white placeholder-slate-300 backdrop-blur-xs focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-400/40"
             />
           </div>
 
           <div>
-            <div class="flex items-center justify-between">
-              <label for="login-password" class="block text-sm font-medium text-slate-700">Password</label>
+            <label for="login-password" class="block text-sm font-medium text-slate-100">Password</label>
+            <div class="relative mt-1.5">
+              <input
+                id="login-password"
+                name="password"
+                type="password"
+                autocomplete="current-password"
+                required
+                class="block w-full rounded-xl border border-white/25 bg-white/15 px-3.5 py-2.5 pr-10 text-sm text-white placeholder-slate-300 backdrop-blur-xs focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-400/40"
+              />
               <button
                 id="toggle-password-btn"
                 type="button"
+                aria-label="Show password"
                 aria-pressed="false"
-                class="text-xs font-medium text-teal-700 hover:text-teal-800"
+                class="absolute inset-y-0 right-0 flex items-center rounded-r-xl px-3 text-slate-700 hover:text-slate-950 sm:hover:bg-white/60 transition"
               >
-                Show
+                <svg id="eye-icon-show" class="hidden h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/>
+                  <circle cx="12" cy="12" r="3"/>
+                </svg>
+                <svg id="eye-icon-hide" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/>
+                  <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/>
+                  <path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/>
+                  <path d="m2 2 20 20"/>
+                </svg>
               </button>
             </div>
-            <input
-              id="login-password"
-              name="password"
-              type="password"
-              autocomplete="current-password"
-              required
-              class="mt-1.5 block w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900"
-            />
           </div>
 
           <button
             id="login-submit-btn"
             type="submit"
-            class="w-full rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
+            class="w-full rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-teal-950/30 hover:bg-teal-500 disabled:opacity-60 transition"
           >
             Sign In
           </button>
         </form>
 
-        <p class="mt-6 text-center text-sm text-slate-600">
-          Are you a Corp Member?
-          <a href="#/lookup" class="font-semibold text-teal-700 hover:text-teal-800">Check your dues here</a>
+        <p class="mt-6 text-center text-sm text-slate-200">
+          Are you a Corp Member? <br>
+          <a href="#/lookup" class="font-semibold text-teal-300 hover:text-teal-200">Click here to check your report</a>
         </p>
       </div>
     </div>
@@ -82,11 +109,16 @@ export function renderLoginView(container) {
   const submitBtn = container.querySelector('#login-submit-btn');
   const errorBox = container.querySelector('#login-error');
 
+  const eyeShow = container.querySelector('#eye-icon-show');
+  const eyeHide = container.querySelector('#eye-icon-hide');
+
   toggleBtn.addEventListener('click', () => {
     const isHidden = passwordInput.type === 'password';
     passwordInput.type = isHidden ? 'text' : 'password';
-    toggleBtn.textContent = isHidden ? 'Hide' : 'Show';
+    eyeShow?.classList.toggle('hidden', !isHidden);
+    eyeHide?.classList.toggle('hidden', isHidden);
     toggleBtn.setAttribute('aria-pressed', String(isHidden));
+    toggleBtn.setAttribute('aria-label', isHidden ? 'Hide password' : 'Show password');
   });
 
   form.addEventListener('submit', async (e) => {

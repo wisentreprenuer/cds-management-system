@@ -179,7 +179,7 @@ export async function renderGovernanceView(container, group) {
                     (a) => `
                   <tr>
                     <td class="px-4 py-3 font-semibold text-slate-900">${escapeHtml(a.position)}</td>
-                    <td class="px-4 py-3">${escapeHtml(a.stateCode)} — ${escapeHtml(a.fullName)}</td>
+                    <td class="px-4 py-3 whitespace-nowrap"><span class="font-semibold text-slate-900">${escapeHtml(a.stateCode)}</span><br><span class="text-xs text-slate-500">${escapeHtml(a.fullName || '—')}</span></td>
                     <td class="px-4 py-3">${a.monthlyDuesExempt ? 'Yes' : 'No'}</td>
                     <td class="px-4 py-3 text-slate-600">${escapeHtml(formatDate(a.startsOn))}</td>
                     <td class="px-4 py-3 text-slate-600">${escapeHtml(formatDate(a.endsOn))}</td>
@@ -247,7 +247,7 @@ export async function renderGovernanceView(container, group) {
                   .map(
                     (a) => `
                   <tr>
-                    <td class="px-4 py-3 font-medium text-slate-900">${escapeHtml(a.stateCode)} — ${escapeHtml(a.fullName)}</td>
+                    <td class="px-4 py-3 whitespace-nowrap"><span class="font-semibold text-slate-900">${escapeHtml(a.stateCode)}</span><br><span class="text-xs text-slate-500">${escapeHtml(a.fullName || '—')}</span></td>
                     <td class="px-4 py-3 font-semibold text-slate-800">${escapeHtml(a.role)}</td>
                     <td class="px-4 py-3 text-xs text-slate-600">${escapeHtml(formatDate(a.grantedAt))} ${a.grantedByName ? `by ${escapeHtml(a.grantedByName)}` : ''}</td>
                     <td class="px-4 py-3 text-xs text-slate-600">${a.revokedAt ? `${escapeHtml(formatDate(a.revokedAt))} ${a.revokedByName ? `by ${escapeHtml(a.revokedByName)}` : ''}` : '—'}</td>

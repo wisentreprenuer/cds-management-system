@@ -65,7 +65,20 @@ export async function getAuthenticatedAdminContext(user) {
   if (profile.is_platform_admin) {
     const { data: allGroups, error: groupsError } = await supabase
       .from('cds_groups')
-      .select('id, name, description, lga_id')
+      .select(
+        `
+          id,
+          name,
+          description,
+          lga_id,
+          lgas (
+            name,
+            states (
+              name
+            )
+          )
+        `
+      )
       .order('name');
 
     if (groupsError) throw groupsError;
@@ -81,6 +94,8 @@ export async function getAuthenticatedAdminContext(user) {
         groupName: g.name,
         description: g.description,
         lgaId: g.lga_id,
+        lgaName: g.lgas?.name ?? null,
+        stateName: g.lgas?.states?.name ?? null,
         membershipId: null,
         role: 'owner',
         isPlatformAdmin: true,
@@ -111,7 +126,13 @@ export async function getAuthenticatedAdminContext(user) {
           id,
           name,
           description,
-          lga_id
+          lga_id,
+          lgas (
+            name,
+            states (
+              name
+            )
+          )
         )
       `
     )
@@ -144,6 +165,8 @@ export async function getAuthenticatedAdminContext(user) {
         groupName: m.cds_groups.name,
         description: m.cds_groups.description,
         lgaId: m.cds_groups.lga_id,
+        lgaName: m.cds_groups.lgas?.name ?? null,
+        stateName: m.cds_groups.lgas?.states?.name ?? null,
         membershipId: m.id,
         role: admin.role,
         grantedAt: admin.granted_at,

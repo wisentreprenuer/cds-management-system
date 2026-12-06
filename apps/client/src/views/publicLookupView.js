@@ -19,9 +19,14 @@ export function renderPublicLookupView(container) {
             <h1 class="mt-1 text-2xl font-bold text-slate-900">Public Member Dues Lookup</h1>
             <p class="mt-1 text-sm text-slate-600">Check your monthly and custom CDS dues balance using your State Code and the last 4 digits of your Call-up Number.</p>
           </div>
-          <a href="#/login" class="inline-flex items-center rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
-            Admin Login
-          </a>
+          <div class="flex items-center gap-2">
+            <a href="#/" class="inline-flex items-center rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
+              Home
+            </a>
+            <a href="#/login" class="inline-flex items-center rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800">
+              Admin Login
+            </a>
+          </div>
         </div>
 
         <form id="public-lookup-form" class="mt-6 rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
@@ -68,7 +73,7 @@ export function renderPublicLookupView(container) {
               type="submit"
               class="inline-flex items-center justify-center rounded-lg bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
             >
-              Check My Dues
+              Check My Report
             </button>
           </div>
         </form>

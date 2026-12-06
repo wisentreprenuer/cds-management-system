@@ -3,6 +3,10 @@ import { escapeHtml, formatMonthLabel, formatNaira, formatPaymentMethod } from '
 import { renderEmpty, renderError, renderKpiCard, renderLoading } from '../components/ui.js';
 
 export async function renderDashboardView(container, group) {
+  const canRecordPayment = ['treasurer', 'payment_recorder'].includes(group.role);
+  const canManageMembers = ['owner', 'admin', 'president', 'vice_president', 'secretary'].includes(
+    group.role
+  );
   container.innerHTML = renderLoading('Loading dashboard summary...', 'dashboard');
 
   try {
@@ -20,8 +24,12 @@ export async function renderDashboardView(container, group) {
             <p class="text-sm text-slate-600">${escapeHtml(group.groupName)} &middot; Current month: ${escapeHtml(monthLabel)}</p>
           </div>
           <div class="flex flex-wrap gap-2">
-            <a href="#/payments" class="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800">Record Payment</a>
-            <a href="#/members" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Manage Members</a>
+            ${
+              canRecordPayment
+                ? `<a href="#/payments" class="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800">Record Payment</a>`
+                : ''
+            }
+            <a href="#/members" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">${canManageMembers ? 'Manage Members' : 'View Members'}</a>
           </div>
         </div>
 
@@ -45,8 +53,7 @@ export async function renderDashboardView(container, group) {
                   <table class="min-w-full divide-y divide-slate-200 text-left text-sm">
                     <thead class="bg-slate-50 text-xs font-semibold uppercase text-slate-600">
                       <tr>
-                        <th scope="col" class="px-4 py-3">State Code</th>
-                        <th scope="col" class="px-4 py-3">Full Name</th>
+                        <th scope="col" class="px-4 py-3">Member</th>
                         <th scope="col" class="px-4 py-3">Amount</th>
                         <th scope="col" class="px-4 py-3">Method</th>
                         <th scope="col" class="px-4 py-3">Action</th>
@@ -57,8 +64,7 @@ export async function renderDashboardView(container, group) {
                         .map(
                           (p) => `
                         <tr>
-                          <td class="px-4 py-3 font-semibold text-slate-900 whitespace-nowrap">${escapeHtml(p.stateCode)}</td>
-                          <td class="px-4 py-3 text-slate-900">${escapeHtml(p.fullName)}</td>
+                          <td class="px-4 py-3 whitespace-nowrap"><span class="font-semibold text-slate-900">${escapeHtml(p.stateCode)}</span><br><span class="text-xs text-slate-500">${escapeHtml(p.fullName || '—')}</span></td>
                           <td class="px-4 py-3 font-semibold text-emerald-700 whitespace-nowrap">${escapeHtml(formatNaira(p.amountReceived))}</td>
                           <td class="px-4 py-3 text-slate-600 whitespace-nowrap">${escapeHtml(formatPaymentMethod(p.paymentMethod))}</td>
                           <td class="px-4 py-3 whitespace-nowrap">

@@ -13,7 +13,7 @@ export async function getMemberFinancialSummary({ groupId, stateCode }) {
   // 1. Find the member.
   const { data: member, error: memberError } = await supabase
     .from('members')
-    .select('id, state_code')
+    .select('id, state_code, full_name')
     .eq('state_code', normalizedStateCode)
     .maybeSingle();
 
@@ -172,6 +172,7 @@ export async function getMemberFinancialSummary({ groupId, stateCode }) {
   return {
     member: {
       stateCode: member.state_code,
+      fullName: member.full_name,
       membershipStatus: membership.status,
     },
     obligations: obligationSummary,

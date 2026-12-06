@@ -10,6 +10,8 @@ import {
 import { escapeHtml } from './utils/format.js';
 import { renderEmpty, renderLoading, showToast } from './components/ui.js';
 import { openQuickActionsSheet } from './components/quickActionsModal.js';
+import { renderLandingView } from './views/landingView.js';
+import { renderPublicInfoView } from './views/publicInfoView.js';
 import { renderPublicLookupView } from './views/publicLookupView.js';
 import { renderLoginView } from './views/loginView.js';
 import { renderDashboardView } from './views/dashboardView.js';
@@ -74,13 +76,13 @@ const NAV_ITEMS = [
   { route: '#/reports', label: 'Reports' },
   { route: '#/governance', label: 'Leadership & Admin' },
   { route: '#/platform', label: 'Platform Admin', platformAdminOnly: true },
-  { route: '#/lookup', label: 'Public Lookup' },
+  { route: '#/lookup', label: 'Check my report' },
 ];
 
 function getRoute() {
   const hash = window.location.hash;
-  if (!hash || hash.startsWith('#access_token=') || hash.startsWith('#error=')) {
-    return authState.user ? '#/dashboard' : '#/lookup';
+  if (!hash || hash === '#' || hash === '#/' || hash.startsWith('#access_token=') || hash.startsWith('#error=')) {
+    return authState.user ? '#/dashboard' : '#/';
   }
   return hash.split('?')[0];
 }
@@ -371,6 +373,16 @@ async function renderApp() {
   }
 
   const route = getRoute();
+
+  if (route === '#/') {
+    renderLandingView(app);
+    return;
+  }
+
+  if (['#/about', '#/contact', '#/report-problem', '#/privacy', '#/terms'].includes(route)) {
+    renderPublicInfoView(app, route);
+    return;
+  }
 
   if (route === '#/lookup') {
     renderPublicLookupView(app);
