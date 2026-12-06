@@ -149,3 +149,168 @@ export async function generateMonthlyObligationsForMonth({ groupId, month, actor
     generatedCount: data ?? 0,
   };
 }
+
+export async function generateMemberAdvanceMonth({ groupId, stateCode, month, actorId }) {
+  if (!groupId || !stateCode?.trim()) {
+    throw new Error('Group ID and State Code are required.');
+  }
+
+  if (!month || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+    throw new Error('Billing month must use the YYYY-MM format.');
+  }
+
+  const normalizedStateCode = stateCode.trim().toUpperCase();
+  const [yearStr, monthStr] = month.split('-');
+  const monthStart = `${month}-01`;
+  const monthEnd = new Date(Date.UTC(Number(yearStr), Number(monthStr), 0))
+    .toISOString()
+    .slice(0, 10);
+
+  const { data: member, error: memberError } = await supabase
+    .from('members')
+    .select('id, state_code')
+    .eq('state_code', normalizedStateCode)
+    .maybeSingle();
+
+  if (memberError) throw memberError;
+  if (!member) throw new Error('Corp Member not found.');
+
+  const { data: memberships, error: membershipError } = await supabase
+    .from('memberships')
+    .select('id, status, joined_on, service_end_date, left_on, monthly_dues_exempt')
+    .eq('member_id', member.id)
+    .eq('cds_group_id', groupId)
+    .order('joined_on', { ascending: false });
+
+  if (membershipError) throw membershipError;
+  if (!memberships || memberships.length === 0) {
+    throw new Error('Member does not belong to this CDS group.');
+  }
+
+  const membership = memberships.find((item) => item.status === 'active') ?? memberships[0];
+
+  if (!['active', 'completed', 'withdrawn', 'relocated'].includes(membership.status)) {
+    throw new Error('Member is not eligible for monthly dues.');
+  }
+
+  if (membership.joined_on > monthEnd) {
+    throw new Error('Selected month is before the member joined this CDS group.');
+  }
+
+  if (!membership.service_end_date || membership.service_end_date < monthStart) {
+    throw new Error('Selected month is after the member expected passing-out date.');
+  }
+
+  if (membership.left_on && membership.left_on < monthStart) {
+    throw new Error('Selected month is after the member left this CDS group.');
+  }
+
+  if (membership.status === 'relocated' && membership.left_on && membership.left_on.slice(0, 7) <= month) {
+    throw new Error('Relocated members are not billed from their relocation month onward.');
+  }
+
+  if (membership.monthly_dues_exempt) {
+    throw new Error('This member is exempt from monthly dues.');
+  }
+
+  const { data: exemptAssignments, error: laError } = await supabase
+    .from('leadership_assignments')
+    .select('id, starts_on, ends_on')
+    .eq('membership_id', membership.id)
+    .eq('monthly_dues_exempt', true)
+    .lte('starts_on', monthEnd);
+
+  if (laError) throw laError;
+
+  const isLeadershipExempt = (exemptAssignments || []).some(
+    (la) => la.ends_on === null || la.ends_on >= monthStart
+  );
+
+  if (isLeadershipExempt) {
+    throw new Error('This member is exempt for the selected month due to a leadership role.');
+  }
+
+  const { data: monthlyDue, error: dueError } = await supabase
+    .from('dues')
+    .select('id')
+    .eq('cds_group_id', groupId)
+    .eq('due_type', 'monthly')
+    .eq('is_active', true)
+    .maybeSingle();
+
+  if (dueError) throw dueError;
+  if (!monthlyDue) {
+    throw new Error('Active monthly dues configuration not found for this CDS group.');
+  }
+
+  const { data: rate, error: rateError } = await supabase
+    .from('due_amount_history')
+    .select('amount')
+    .eq('due_id', monthlyDue.id)
+    .lte('effective_from', monthStart)
+    .order('effective_from', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (rateError) throw rateError;
+  if (!rate) {
+    throw new Error('No monthly dues rate is configured for the selected month.');
+  }
+
+  const { data: existing, error: existingError } = await supabase
+    .from('payment_obligations')
+    .select('id, amount_due')
+    .eq('membership_id', membership.id)
+    .eq('due_id', monthlyDue.id)
+    .eq('billing_period', monthStart)
+    .maybeSingle();
+
+  if (existingError) throw existingError;
+
+  if (existing) {
+    return {
+      created: false,
+      billingPeriod: monthStart,
+      obligationId: existing.id,
+      amountDue: fromKobo(toKobo(existing.amount_due, 'Amount')),
+    };
+  }
+
+  const { data: inserted, error: insertError } = await supabase
+    .from('payment_obligations')
+    .insert({
+      membership_id: membership.id,
+      due_id: monthlyDue.id,
+      billing_period: monthStart,
+      amount_due: rate.amount,
+    })
+    .select('id, billing_period, amount_due')
+    .single();
+
+  if (insertError) throw insertError;
+
+  const { error: auditError } = await supabase.from('audit_logs').insert({
+    cds_group_id: groupId,
+    actor_id: actorId,
+    action: 'member_advance_obligation_generated',
+    entity_type: 'payment_obligations',
+    entity_id: inserted.id,
+    new_values: {
+      membership_id: membership.id,
+      state_code: normalizedStateCode,
+      billing_period: monthStart,
+      amount_due: inserted.amount_due,
+    },
+  });
+
+  if (auditError) {
+    console.error('Failed to log advance obligation generation:', auditError.message);
+  }
+
+  return {
+    created: true,
+    billingPeriod: inserted.billing_period,
+    obligationId: inserted.id,
+    amountDue: fromKobo(toKobo(inserted.amount_due, 'Amount')),
+  };
+}

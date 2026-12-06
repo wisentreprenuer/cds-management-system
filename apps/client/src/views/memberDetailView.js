@@ -1,17 +1,25 @@
 import { api } from '../api/client.js';
-import { escapeHtml, formatDate, formatNaira, statusBadge } from '../utils/format.js';
+import { escapeHtml, formatDate, formatNaira, formatNetDue, statusBadge } from '../utils/format.js';
 import { renderEmpty, renderError, renderLoading, showToast } from '../components/ui.js';
 
 export async function renderMemberDetailView(container, group, membershipId) {
-  const canEdit = ['owner', 'admin'].includes(group.role);
+  const canEdit = ['owner', 'admin', 'president', 'vice_president', 'secretary'].includes(
+    group.role
+  );
+  const canClear = group.role === 'treasurer';
 
   async function load() {
-    container.innerHTML = renderLoading('Loading Corp Member details...');
+    container.innerHTML = renderLoading('Loading Corp Member details...', 'detail');
     try {
       const detailRes = await api.getMemberDetails(group.groupId, membershipId);
       const d = detailRes.data;
       const finRes = await api.getMemberFinancialSummary(group.groupId, d.members.state_code);
       const fin = finRes.data;
+      const totalOutstanding = (fin.obligations || []).reduce(
+        (sum, o) => sum + Number(o.outstandingBalance || 0),
+        0
+      );
+      const isCleared = Boolean(d.cleared_at);
 
       container.innerHTML = `
         <div class="space-y-6">
@@ -28,10 +36,37 @@ export async function renderMemberDetailView(container, group, membershipId) {
           </div>
 
           <div class="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
-            <h2 class="text-xl font-bold text-slate-900">${escapeHtml(d.members.full_name)}</h2>
-            <div class="mt-1.5 flex flex-wrap items-center gap-2.5">
-              <p class="text-sm font-semibold text-teal-700">${escapeHtml(d.members.state_code)}</p>
-              ${statusBadge(d.status)}
+            <div class="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <h2 class="text-xl font-bold text-slate-900">${escapeHtml(d.members.full_name)}</h2>
+                <div class="mt-1.5 flex flex-wrap items-center gap-2.5">
+                  <p class="text-sm font-semibold text-teal-700">${escapeHtml(d.members.state_code)}</p>
+                  ${statusBadge(d.status)}
+                  ${
+                    isCleared
+                      ? `<span class="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 ring-1 ring-inset ring-emerald-600/20">Cleared (${escapeHtml(formatDate(d.cleared_at))})</span>`
+                      : `<span class="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600 ring-1 ring-inset ring-slate-500/20">Not Cleared</span>`
+                  }
+                </div>
+              </div>
+              <div class="flex flex-wrap items-center gap-3">
+                ${
+                  totalOutstanding > 0
+                    ? `<div class="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-right">
+                        <p class="text-[11px] font-semibold uppercase tracking-wide text-rose-700">Total Outstanding</p>
+                        <p class="text-xl font-extrabold text-rose-700">${escapeHtml(formatNaira(totalOutstanding))}</p>
+                      </div>`
+                    : `<div class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-right">
+                        <p class="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">Total Outstanding</p>
+                        <p class="text-xl font-extrabold text-emerald-700">₦0.00</p>
+                      </div>`
+                }
+                ${
+                  canClear && !isCleared && ['active', 'completed'].includes(d.status)
+                    ? `<button id="clear-member-btn" type="button" ${totalOutstanding > 0 ? 'disabled title="Member must settle all outstanding dues before clearance"' : ''} class="rounded-lg bg-teal-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-40 disabled:cursor-not-allowed">Clear Member</button>`
+                    : ''
+                }
+              </div>
             </div>
 
             <dl class="mt-4 grid gap-4 border-t border-slate-100 pt-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
@@ -125,7 +160,6 @@ export async function renderMemberDetailView(container, group, membershipId) {
                       <th scope="col" class="px-4 py-3">Period</th>
                       <th scope="col" class="px-4 py-3">Due</th>
                       <th scope="col" class="px-4 py-3">Paid</th>
-                      <th scope="col" class="px-4 py-3">Waived</th>
                       <th scope="col" class="px-4 py-3">Outstanding</th>
                       <th scope="col" class="px-4 py-3">Status</th>
                     </tr>
@@ -137,9 +171,8 @@ export async function renderMemberDetailView(container, group, membershipId) {
                       <tr>
                         <td class="px-4 py-3 font-medium text-slate-900">${escapeHtml(o.dueName)}</td>
                         <td class="px-4 py-3 text-slate-600">${escapeHtml(o.billingPeriod || formatDate(o.dueDate))}</td>
-                        <td class="px-4 py-3">${escapeHtml(formatNaira(o.amountDue))}</td>
+                        <td class="px-4 py-3">${escapeHtml(formatNetDue(o.amountDue, o.amountWaived))}</td>
                         <td class="px-4 py-3 text-emerald-700">${escapeHtml(formatNaira(o.amountPaid))}</td>
-                        <td class="px-4 py-3 text-sky-700">${escapeHtml(formatNaira(o.amountWaived))}</td>
                         <td class="px-4 py-3 font-semibold">${escapeHtml(formatNaira(o.outstandingBalance))}</td>
                         <td class="px-4 py-3">${statusBadge(o.status)}</td>
                       </tr>
@@ -165,9 +198,7 @@ export async function renderMemberDetailView(container, group, membershipId) {
                 <table class="min-w-full divide-y divide-slate-200 text-left text-xs">
                   <thead class="bg-slate-50 font-semibold uppercase text-slate-600">
                     <tr>
-                      <th scope="col" class="px-4 py-3">Received</th>
-                      <th scope="col" class="px-4 py-3">Allocated</th>
-                      <th scope="col" class="px-4 py-3">Unapplied Credit</th>
+                      <th scope="col" class="px-4 py-3">Amount Paid</th>
                       <th scope="col" class="px-4 py-3">Method</th>
                       <th scope="col" class="px-4 py-3">Reference</th>
                       <th scope="col" class="px-4 py-3">Date</th>
@@ -178,9 +209,7 @@ export async function renderMemberDetailView(container, group, membershipId) {
                       .map(
                         (p) => `
                       <tr>
-                        <td class="px-4 py-3 font-semibold text-slate-900">${escapeHtml(formatNaira(p.amountReceived))}</td>
-                        <td class="px-4 py-3 text-emerald-700">${escapeHtml(formatNaira(p.allocatedAmount))}</td>
-                        <td class="px-4 py-3 font-semibold ${Number(p.unappliedCredit) > 0 ? 'text-amber-700' : 'text-slate-500'}">${escapeHtml(formatNaira(p.unappliedCredit))}</td>
+                        <td class="px-4 py-3 font-semibold text-emerald-700">${escapeHtml(formatNaira(p.amountReceived))}</td>
                         <td class="px-4 py-3 capitalize text-slate-600">${escapeHtml(String(p.paymentMethod || '').replace(/_/g, ' '))}</td>
                         <td class="px-4 py-3 text-slate-500">${escapeHtml(p.reference || '—')}</td>
                         <td class="px-4 py-3 text-slate-500">${escapeHtml(formatDate(p.receivedAt))}</td>
@@ -196,6 +225,25 @@ export async function renderMemberDetailView(container, group, membershipId) {
           </div>
         </div>
       `;
+
+      if (canClear) {
+        const clearBtn = container.querySelector('#clear-member-btn');
+        if (clearBtn && !clearBtn.disabled) {
+          clearBtn.addEventListener('click', async () => {
+            clearBtn.disabled = true;
+            clearBtn.textContent = 'Clearing...';
+            try {
+              await api.clearMember(group.groupId, membershipId);
+              showToast('Member cleared for passing out.');
+              await load();
+            } catch (error) {
+              showToast(error.message, 'error');
+              clearBtn.disabled = false;
+              clearBtn.textContent = 'Clear Member';
+            }
+          });
+        }
+      }
 
       const editForm = container.querySelector('#edit-member-form');
       if (editForm) {

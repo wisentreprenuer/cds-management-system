@@ -1,5 +1,5 @@
 import { api } from '../api/client.js';
-import { escapeHtml, formatDate, formatNaira, statusBadge } from '../utils/format.js';
+import { escapeHtml, formatDate, formatNaira, formatNetDue, statusBadge } from '../utils/format.js';
 import {
   renderEmpty,
   renderError,
@@ -9,7 +9,7 @@ import {
 } from '../components/ui.js';
 
 export async function renderMonthlyDuesView(container, group) {
-  const canConfigure = ['owner', 'admin'].includes(group.role);
+  const canConfigure = ['owner', 'admin', 'president', 'vice_president'].includes(group.role);
   const state = {
     month: new Date().toISOString().slice(0, 7),
     status: '',
@@ -36,17 +36,11 @@ export async function renderMonthlyDuesView(container, group) {
           <select id="monthly-status" class="mt-1 block rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
             <option value="">All statuses</option>
             <option value="paid">Paid</option>
-            <option value="partially_paid">Partially Paid</option>
             <option value="unpaid">Unpaid</option>
             <option value="waived">Waived</option>
           </select>
         </div>
         <button type="submit" class="rounded-lg bg-slate-800 px-4 py-2 text-sm font-medium text-white hover:bg-slate-900">Load Month</button>
-        ${
-          canConfigure
-            ? `<button id="generate-month-btn" type="button" class="ml-auto rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800">Generate Obligations for Month</button>`
-            : ''
-        }
       </form>
 
       <div id="monthly-analytics-container"></div>
@@ -62,26 +56,20 @@ export async function renderMonthlyDuesView(container, group) {
   const analyticsContainer = container.querySelector('#monthly-analytics-container');
   const configContainer = container.querySelector('#monthly-config-container');
 
-  container.querySelector('#monthly-filter-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
+  const applyMonthlyFilters = async () => {
     state.month = container.querySelector('#monthly-month').value;
     state.status = container.querySelector('#monthly-status').value;
     state.page = 1;
     await loadAnalytics();
+  };
+
+  container.querySelector('#monthly-filter-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    await applyMonthlyFilters();
   });
 
-  if (canConfigure) {
-    container.querySelector('#generate-month-btn').addEventListener('click', async () => {
-      const month = container.querySelector('#monthly-month').value;
-      try {
-        const res = await api.generateMonthlyObligations(group.groupId, month);
-        showToast(`Generated ${res.data.generatedCount} monthly obligation(s) for ${month}.`);
-        await loadAnalytics();
-      } catch (error) {
-        showToast(error.message, 'error');
-      }
-    });
-  }
+  container.querySelector('#monthly-month').addEventListener('change', applyMonthlyFilters);
+  container.querySelector('#monthly-status').addEventListener('change', applyMonthlyFilters);
 
   async function loadAnalytics() {
     analyticsContainer.innerHTML = renderLoading('Loading monthly dues...');
@@ -91,10 +79,9 @@ export async function renderMonthlyDuesView(container, group) {
 
       analyticsContainer.innerHTML = `
         <div class="space-y-6">
-          <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div class="grid gap-4 sm:grid-cols-3">
             ${renderKpiCard({ label: 'Expected', value: formatNaira(financials.expectedAmount), hint: `${compliance.eligibleMembers} obligation(s)` })}
             ${renderKpiCard({ label: 'Collected', value: formatNaira(financials.collectedAmount), accent: 'text-emerald-700', hint: `Rate: ${financials.collectionRate}%` })}
-            ${renderKpiCard({ label: 'Waived', value: formatNaira(financials.waivedAmount), accent: 'text-sky-700', hint: `${compliance.waivedMembers ?? 0} waived` })}
             ${renderKpiCard({ label: 'Outstanding', value: formatNaira(financials.outstandingAmount), accent: Number(financials.outstandingAmount) > 0 ? 'text-rose-700' : 'text-emerald-700', hint: `${compliance.unpaidMembers} unpaid, ${compliance.partiallyPaidMembers} partial` })}
           </div>
 
@@ -108,9 +95,9 @@ export async function renderMonthlyDuesView(container, group) {
                       <thead class="bg-slate-50 text-xs font-semibold uppercase text-slate-600">
                         <tr>
                           <th scope="col" class="px-4 py-3">State Code</th>
+                          <th scope="col" class="px-4 py-3">Member Name</th>
                           <th scope="col" class="px-4 py-3">Amount Due</th>
                           <th scope="col" class="px-4 py-3">Paid</th>
-                          <th scope="col" class="px-4 py-3">Waived</th>
                           <th scope="col" class="px-4 py-3">Outstanding</th>
                           <th scope="col" class="px-4 py-3">Status</th>
                         </tr>
@@ -121,9 +108,9 @@ export async function renderMonthlyDuesView(container, group) {
                             (m) => `
                           <tr>
                             <td class="px-4 py-3 font-semibold text-slate-900">${escapeHtml(m.stateCode)}</td>
-                            <td class="px-4 py-3">${escapeHtml(formatNaira(m.amountDue))}</td>
+                            <td class="px-4 py-3 text-slate-900">${escapeHtml(m.fullName || '—')}</td>
+                            <td class="px-4 py-3">${escapeHtml(formatNetDue(m.amountDue, m.amountWaived))}</td>
                             <td class="px-4 py-3 text-emerald-700">${escapeHtml(formatNaira(m.amountPaid))}</td>
-                            <td class="px-4 py-3 text-sky-700">${escapeHtml(formatNaira(m.amountWaived ?? '0.00'))}</td>
                             <td class="px-4 py-3 font-semibold">${escapeHtml(formatNaira(m.outstandingBalance))}</td>
                             <td class="px-4 py-3">${statusBadge(m.status)}</td>
                           </tr>

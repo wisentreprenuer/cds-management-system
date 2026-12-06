@@ -104,11 +104,12 @@ export async function initAuth() {
 
     if (nextUserId && nextUserId !== prevUserId) {
       await refreshAdminContext();
-    } else if (!nextUserId) {
+      notify();
+    } else if (!nextUserId && prevUserId) {
       authState.profile = null;
       authState.groups = [];
+      notify();
     }
-    notify();
   });
 }
 

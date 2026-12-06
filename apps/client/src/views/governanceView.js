@@ -3,8 +3,16 @@ import { escapeHtml, formatDate, statusBadge } from '../utils/format.js';
 import { renderEmpty, renderError, renderLoading, showToast } from '../components/ui.js';
 
 export async function renderGovernanceView(container, group) {
-  const canManage = ['owner', 'admin'].includes(group.role);
-  const canViewAudit = ['owner', 'admin', 'treasurer', 'viewer'].includes(group.role);
+  const canManage = ['owner', 'admin', 'president', 'vice_president'].includes(group.role);
+  const canViewAudit = [
+    'owner',
+    'admin',
+    'president',
+    'vice_president',
+    'secretary',
+    'treasurer',
+    'viewer',
+  ].includes(group.role);
 
   container.innerHTML = `
     <div class="space-y-8">
@@ -53,24 +61,40 @@ export async function renderGovernanceView(container, group) {
         ${
           canManage
             ? `
-          <form id="grant-admin-form" class="rounded-xl border border-slate-200 bg-white p-5 shadow-xs grid gap-4 sm:grid-cols-3 items-end">
-            <div>
-              <label for="admin-member" class="block text-xs font-medium text-slate-600">Active Member *</label>
-              <select id="admin-member" name="membershipId" required class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
-                <option value="">Loading members...</option>
-              </select>
+          <form id="grant-admin-form" class="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
+            <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 items-end">
+              <div>
+                <label for="admin-member" class="block text-xs font-medium text-slate-600">Active Member *</label>
+                <select id="admin-member" name="membershipId" required class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+                  <option value="">Loading members...</option>
+                </select>
+              </div>
+              <div>
+                <label for="admin-role" class="block text-xs font-medium text-slate-600">Role *</label>
+                <select id="admin-role" name="role" required class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+                  <option value="president">president</option>
+                  <option value="vice_president">vice_president</option>
+                  <option value="secretary">secretary</option>
+                  <option value="treasurer">treasurer</option>
+                  <option value="payment_recorder">payment_recorder</option>
+                  <option value="admin">admin</option>
+                  <option value="viewer">viewer</option>
+                  ${group.role === 'owner' ? '<option value="owner">owner</option>' : ''}
+                </select>
+              </div>
+              <div>
+                <label for="admin-email" class="block text-xs font-medium text-slate-600">Login Email (if no account yet)</label>
+                <input id="admin-email" name="email" type="email" placeholder="member@example.com" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label for="admin-password" class="block text-xs font-medium text-slate-600">Temporary Password (min 8 chars)</label>
+                <input id="admin-password" name="password" type="password" minlength="8" placeholder="••••••••" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              </div>
             </div>
-            <div>
-              <label for="admin-role" class="block text-xs font-medium text-slate-600">Role *</label>
-              <select id="admin-role" name="role" required class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
-                <option value="admin">admin</option>
-                <option value="treasurer">treasurer</option>
-                <option value="payment_recorder">payment_recorder</option>
-                <option value="viewer">viewer</option>
-                ${group.role === 'owner' ? '<option value="owner">owner</option>' : ''}
-              </select>
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <p class="text-xs text-slate-500">If this member does not have a login account yet, enter their email and a temporary password so they can sign in immediately with their new role. Leave blank if they already have an account.</p>
+              <button type="submit" class="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-900">Grant Role</button>
             </div>
-            <button type="submit" class="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-900">Grant Role</button>
           </form>
         `
             : ''
@@ -262,11 +286,21 @@ export async function renderGovernanceView(container, group) {
     }
   }
 
+  let auditPage = 1;
+  const auditLimit = 20;
+
   async function loadAuditLogs() {
     if (!auditBox) return;
     try {
-      const res = await api.getAuditLogs(group.groupId, { page: 1, limit: 25 });
+      const res = await api.getAuditLogs(group.groupId, { page: auditPage, limit: auditLimit });
       const logs = res.data.logs || [];
+      const pagination = res.data.pagination || {
+        currentPage: auditPage,
+        totalPages: 1,
+        totalLogs: logs.length,
+        hasPreviousPage: auditPage > 1,
+        hasNextPage: false,
+      };
       if (!logs.length) {
         auditBox.innerHTML = renderEmpty('No audit log entries recorded yet.');
         return;
@@ -300,8 +334,30 @@ export async function renderGovernanceView(container, group) {
               </tbody>
             </table>
           </div>
+          <div class="flex items-center justify-between border-t border-slate-200 px-4 py-3 text-xs text-slate-600">
+            <span>Page ${pagination.currentPage} of ${pagination.totalPages || 1} (${pagination.totalLogs} total)</span>
+            <div class="flex gap-2">
+              <button id="audit-prev-btn" type="button" ${!pagination.hasPreviousPage ? 'disabled' : ''} class="rounded border border-slate-300 px-3 py-1 disabled:opacity-40">Previous</button>
+              <button id="audit-next-btn" type="button" ${!pagination.hasNextPage ? 'disabled' : ''} class="rounded border border-slate-300 px-3 py-1 disabled:opacity-40">Next</button>
+            </div>
+          </div>
         </div>
       `;
+
+      const prevBtn = auditBox.querySelector('#audit-prev-btn');
+      const nextBtn = auditBox.querySelector('#audit-next-btn');
+      if (prevBtn && pagination.hasPreviousPage) {
+        prevBtn.addEventListener('click', () => {
+          auditPage--;
+          loadAuditLogs();
+        });
+      }
+      if (nextBtn && pagination.hasNextPage) {
+        nextBtn.addEventListener('click', () => {
+          auditPage++;
+          loadAuditLogs();
+        });
+      }
     } catch (error) {
       auditBox.innerHTML = renderError(error.message);
     }
@@ -310,7 +366,15 @@ export async function renderGovernanceView(container, group) {
   if (canManage) {
     container.querySelector('#assign-leadership-form').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const fd = new FormData(e.target);
+      const form = e.target;
+      const submitBtn = form.querySelector('button[type="submit"]');
+      const originalText = submitBtn?.textContent || 'Assign Position';
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Assigning...';
+        submitBtn.classList.add('opacity-60', 'cursor-not-allowed');
+      }
+      const fd = new FormData(form);
       try {
         await api.assignLeadership(group.groupId, {
           membershipId: fd.get('membershipId'),
@@ -319,26 +383,54 @@ export async function renderGovernanceView(container, group) {
           monthlyDuesExempt: fd.get('monthlyDuesExempt') === 'on',
         });
         showToast('Leadership position assigned.');
-        e.target.reset();
+        form.reset();
+        auditPage = 1;
         await Promise.all([loadLeadership(), loadAuditLogs()]);
       } catch (error) {
         showToast(error.message, 'error');
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = originalText;
+          submitBtn.classList.remove('opacity-60', 'cursor-not-allowed');
+        }
       }
     });
 
     container.querySelector('#grant-admin-form').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const fd = new FormData(e.target);
+      const form = e.target;
+      const submitBtn = form.querySelector('button[type="submit"]');
+      const originalText = submitBtn?.textContent || 'Grant Role';
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Granting...';
+        submitBtn.classList.add('opacity-60', 'cursor-not-allowed');
+      }
+      const fd = new FormData(form);
       try {
-        await api.grantAdmin(group.groupId, {
+        const res = await api.grantAdmin(group.groupId, {
           membershipId: fd.get('membershipId'),
           role: fd.get('role'),
+          email: fd.get('email')?.trim() || undefined,
+          password: fd.get('password') || undefined,
         });
-        showToast('Administrative role granted.');
-        e.target.reset();
+        showToast(
+          res.data?.loginCreated
+            ? `Role granted and login created for ${res.data.email}.`
+            : 'Administrative role granted.'
+        );
+        form.reset();
+        auditPage = 1;
         await Promise.all([loadAdmins(), loadAuditLogs()]);
       } catch (error) {
         showToast(error.message, 'error');
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = originalText;
+          submitBtn.classList.remove('opacity-60', 'cursor-not-allowed');
+        }
       }
     });
   }

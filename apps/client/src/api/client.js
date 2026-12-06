@@ -152,6 +152,10 @@ export const api = {
   },
   getMemberDetails: (groupId, membershipId) =>
     apiRequest(`/api/groups/${groupId}/members/${membershipId}`),
+  getClearanceMembers: (groupId, filter = 'all') =>
+    apiRequest(`/api/groups/${groupId}/members/clearance?filter=${encodeURIComponent(filter)}`),
+  clearMember: (groupId, membershipId) =>
+    apiRequest(`/api/groups/${groupId}/members/${membershipId}/clear`, { method: 'POST' }),
   registerMember: (groupId, body) =>
     apiRequest(`/api/groups/${groupId}/members`, { method: 'POST', body }),
   updateMember: (groupId, membershipId, body) =>
@@ -163,6 +167,11 @@ export const api = {
     }),
   getMemberFinancialSummary: (groupId, stateCode) =>
     apiRequest(`/api/groups/${groupId}/members/${encodeURIComponent(stateCode)}/financial-summary`),
+  generateMemberAdvanceMonth: (groupId, stateCode, month) =>
+    apiRequest(`/api/groups/${groupId}/members/${encodeURIComponent(stateCode)}/advance-month`, {
+      method: 'POST',
+      body: { month },
+    }),
 
   // Monthly Dues Config
   getMonthlyDueConfig: (groupId) => apiRequest(`/api/groups/${groupId}/monthly-dues/config`),

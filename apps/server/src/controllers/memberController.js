@@ -1,4 +1,9 @@
-import { registerMember, relocateMember, updateMemberDetails } from '../services/memberService.js';
+import {
+  registerMember,
+  relocateMember,
+  updateMemberDetails,
+  clearMember,
+} from '../services/memberService.js';
 
 function isValidIsoDate(dateString) {
   if (typeof dateString !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dateString)) {
@@ -149,6 +154,25 @@ export async function updateMemberController(req, res, next) {
     return res.status(200).json({
       status: 'success',
       message: 'Member details updated successfully.',
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function clearMemberController(req, res, next) {
+  try {
+    const { groupId, membershipId } = req.params;
+    const result = await clearMember({
+      groupId,
+      membershipId,
+      actorId: req.user.id,
+    });
+
+    return res.status(200).json({
+      status: 'success',
+      message: 'Member cleared for passing out successfully.',
       data: result,
     });
   } catch (error) {

@@ -136,7 +136,6 @@ export async function getMemberFinancialSummary({ groupId, stateCode }) {
             amount_received,
             payment_method,
             reference,
-            notes,
             received_at
         `
     )
@@ -164,7 +163,6 @@ export async function getMemberFinancialSummary({ groupId, stateCode }) {
       amountReceived: fromKobo(receivedKobo),
       paymentMethod: payment.payment_method,
       reference: payment.reference,
-      notes: payment.notes,
       receivedAt: payment.received_at,
       allocatedAmount: fromKobo(allocatedKobo),
       unappliedCredit: fromKobo(creditKobo),
@@ -200,7 +198,6 @@ export async function getGroupPayments({
         amount_received,
         payment_method,
         reference,
-        notes,
         received_at,
         created_at,
         memberships!inner (
@@ -215,7 +212,8 @@ export async function getGroupPayments({
       { count: 'exact' }
     )
     .eq('memberships.cds_group_id', groupId)
-    .order('received_at', { ascending: false });
+    .order('received_at', { ascending: false })
+    .order('created_at', { ascending: false });
 
   if (stateCode && stateCode.trim()) {
     query = query.eq('memberships.members.state_code', stateCode.trim().toUpperCase());
@@ -260,7 +258,6 @@ export async function getGroupPayments({
       unappliedCredit: fromKobo(creditKobo < 0n ? 0n : creditKobo),
       paymentMethod: payment.payment_method,
       reference: payment.reference,
-      notes: payment.notes,
       receivedAt: payment.received_at,
     };
   });
@@ -308,7 +305,6 @@ export async function getPaymentDetails({ groupId, paymentId }) {
         amount_received,
         payment_method,
         reference,
-        notes,
         recorded_by,
         received_at,
         created_at,
@@ -396,7 +392,6 @@ export async function getPaymentDetails({ groupId, paymentId }) {
     unappliedCredit: fromKobo(creditKobo < 0n ? 0n : creditKobo),
     paymentMethod: payment.payment_method,
     reference: payment.reference,
-    notes: payment.notes,
     recordedByName: recorder?.full_name ?? null,
     receivedAt: payment.received_at,
     createdAt: payment.created_at,

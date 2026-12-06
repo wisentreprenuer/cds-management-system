@@ -62,8 +62,8 @@ export async function renderPlatformView(container) {
               <input id="own-phone" name="ownerPhoneNumber" type="tel" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
             </div>
             <div>
-              <label for="own-code" class="block text-xs font-medium text-slate-600">State Code</label>
-              <input id="own-code" name="ownerStateCode" autocorrect="off" autocapitalize="characters" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
+              <label for="own-code" class="block text-xs font-medium text-slate-600">NYSC State Code</label>
+              <input id="own-code" name="ownerStateCode" autocorrect="off" autocapitalize="characters" placeholder="e.g. DT/26A/1234" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
             </div>
             <div>
               <label for="own-callup" class="block text-xs font-medium text-slate-600">Call-up Number</label>

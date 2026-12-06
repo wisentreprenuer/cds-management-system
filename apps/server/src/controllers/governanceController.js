@@ -9,7 +9,16 @@ import {
 } from '../services/governanceService.js';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const ALLOWED_ROLES = ['owner', 'admin', 'treasurer', 'payment_recorder', 'viewer'];
+const ALLOWED_ROLES = [
+  'owner',
+  'admin',
+  'president',
+  'vice_president',
+  'secretary',
+  'treasurer',
+  'payment_recorder',
+  'viewer',
+];
 
 function isValidIsoDate(dateString) {
   if (typeof dateString !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dateString)) {
@@ -138,7 +147,7 @@ export async function getGroupAdminsController(req, res, next) {
 export async function grantGroupAdminController(req, res, next) {
   try {
     const { groupId } = req.params;
-    const { membershipId, role } = req.body;
+    const { membershipId, role, email, password } = req.body;
 
     if (!membershipId || !UUID_REGEX.test(membershipId)) {
       return res.status(400).json({
@@ -158,13 +167,17 @@ export async function grantGroupAdminController(req, res, next) {
       groupId,
       membershipId,
       role,
+      email,
+      password,
       actorId: req.user.id,
       actorRole: req.groupAdmin.role,
     });
 
     return res.status(201).json({
       status: 'success',
-      message: 'Administrative role granted successfully.',
+      message: result.loginCreated
+        ? 'Administrative role granted and login account created.'
+        : 'Administrative role granted successfully.',
       data: result,
     });
   } catch (error) {

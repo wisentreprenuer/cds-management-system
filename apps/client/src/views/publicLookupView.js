@@ -4,6 +4,7 @@ import {
   formatDate,
   formatMonthLabel,
   formatNaira,
+  formatNetDue,
   statusBadge,
 } from '../utils/format.js';
 import { renderError, renderKpiCard } from '../components/ui.js';
@@ -117,10 +118,9 @@ export function renderPublicLookupView(container) {
             </div>
           </div>
 
-          <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div class="grid gap-4 sm:grid-cols-3">
             ${renderKpiCard({ label: 'Total Due', value: formatNaira(totals.amountDue) })}
             ${renderKpiCard({ label: 'Total Paid', value: formatNaira(totals.amountPaid), accent: 'text-emerald-700' })}
-            ${renderKpiCard({ label: 'Total Waived', value: formatNaira(totals.amountWaived), accent: 'text-sky-700' })}
             ${renderKpiCard({ label: 'Outstanding', value: formatNaira(totals.outstandingBalance), accent: Number(totals.outstandingBalance) > 0 ? 'text-rose-700' : 'text-emerald-700' })}
           </div>
 
@@ -136,7 +136,6 @@ export function renderPublicLookupView(container) {
                     <th scope="col" class="px-4 py-3">Period / Due Date</th>
                     <th scope="col" class="px-4 py-3">Amount Due</th>
                     <th scope="col" class="px-4 py-3">Paid</th>
-                    <th scope="col" class="px-4 py-3">Waived</th>
                     <th scope="col" class="px-4 py-3">Outstanding</th>
                     <th scope="col" class="px-4 py-3">Status</th>
                   </tr>
@@ -144,16 +143,15 @@ export function renderPublicLookupView(container) {
                 <tbody class="divide-y divide-slate-100 bg-white">
                   ${
                     dues.length === 0
-                      ? '<tr><td colspan="7" class="px-4 py-6 text-center text-slate-500">No dues obligations found.</td></tr>'
+                      ? '<tr><td colspan="6" class="px-4 py-6 text-center text-slate-500">No dues obligations found.</td></tr>'
                       : dues
                           .map(
                             (due) => `
                       <tr>
                         <td class="px-4 py-3 font-medium text-slate-900">${escapeHtml(due.dueName)}</td>
                         <td class="px-4 py-3 text-slate-600">${due.billingPeriod ? escapeHtml(formatMonthLabel(due.billingPeriod)) : escapeHtml(formatDate(due.dueDate))}</td>
-                        <td class="px-4 py-3 text-slate-900">${escapeHtml(formatNaira(due.amountDue))}</td>
+                        <td class="px-4 py-3 text-slate-900">${escapeHtml(formatNetDue(due.amountDue, due.amountWaived))}</td>
                         <td class="px-4 py-3 text-emerald-700">${escapeHtml(formatNaira(due.amountPaid))}</td>
-                        <td class="px-4 py-3 text-sky-700">${escapeHtml(formatNaira(due.amountWaived))}</td>
                         <td class="px-4 py-3 font-semibold text-slate-900">${escapeHtml(formatNaira(due.outstandingBalance))}</td>
                         <td class="px-4 py-3">${statusBadge(due.status)}</td>
                       </tr>

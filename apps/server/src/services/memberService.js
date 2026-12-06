@@ -1,4 +1,47 @@
 import { supabase } from '../config/supabase.js';
+import { fromKobo, toKobo } from '../utils/money.js';
+
+/**
+ * Ensure the group's earliest baseline monthly dues rate covers the new
+ * member's joining month so generate_member_monthly_obligations does not fail
+ * when a member joined earlier than the group's initial effective_from date.
+ */
+async function ensureMonthlyRateCoversJoinedDate(groupId, joinedOn) {
+  if (!groupId || !joinedOn || !/^\d{4}-\d{2}-\d{2}$/.test(joinedOn)) {
+    return;
+  }
+
+  const joinedMonthStart = `${joinedOn.slice(0, 7)}-01`;
+
+  const { data: monthlyDue, error: dueError } = await supabase
+    .from('dues')
+    .select('id')
+    .eq('cds_group_id', groupId)
+    .eq('due_type', 'monthly')
+    .eq('is_active', true)
+    .maybeSingle();
+
+  if (dueError || !monthlyDue) return;
+
+  const { data: earliestRate, error: rateError } = await supabase
+    .from('due_amount_history')
+    .select('id, effective_from')
+    .eq('due_id', monthlyDue.id)
+    .order('effective_from', { ascending: true })
+    .limit(1)
+    .maybeSingle();
+
+  if (rateError || !earliestRate) return;
+
+  if (earliestRate.effective_from > joinedMonthStart) {
+    const { error: updateError } = await supabase
+      .from('due_amount_history')
+      .update({ effective_from: joinedMonthStart })
+      .eq('id', earliestRate.id);
+
+    if (updateError) throw updateError;
+  }
+}
 
 // Register Members
 export async function registerMember({
@@ -11,6 +54,8 @@ export async function registerMember({
   joinedOn,
   serviceEndDate,
 }) {
+  await ensureMonthlyRateCoversJoinedDate(groupId, joinedOn);
+
   const { data, error } = await supabase.rpc('register_cds_member', {
     p_state_code: stateCode,
     p_call_up_number: callUpNumber,
@@ -173,4 +218,96 @@ export async function updateMemberDetails({
       ...membershipUpdates,
     },
   };
+}
+
+export async function clearMember({ groupId, membershipId, actorId }) {
+  const { data: membership, error: findError } = await supabase
+    .from('memberships')
+    .select('id, cds_group_id, status, service_end_date, cleared_at, members!inner(state_code, full_name)')
+    .eq('id', membershipId)
+    .eq('cds_group_id', groupId)
+    .maybeSingle();
+
+  if (findError) throw findError;
+
+  if (!membership) {
+    const err = new Error('Membership not found in this CDS group.');
+    err.statusCode = 404;
+    throw err;
+  }
+
+  if (membership.cleared_at) {
+    const err = new Error('This member has already been cleared.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  if (!['active', 'completed'].includes(membership.status)) {
+    const err = new Error(`Cannot clear a member with status "${membership.status}".`);
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const { data: obligations, error: obError } = await supabase
+    .from('payment_obligations')
+    .select('id, amount_due, amount_waived, payment_allocations(amount_allocated)')
+    .eq('membership_id', membershipId);
+
+  if (obError) throw obError;
+
+  let totalOutstandingKobo = 0n;
+  for (const ob of obligations || []) {
+    const dueKobo = toKobo(ob.amount_due, 'Obligation amount');
+    const waivedKobo = toKobo(ob.amount_waived ?? 0, 'Waived amount');
+    const paidKobo = (ob.payment_allocations || []).reduce(
+      (sum, a) => sum + toKobo(a.amount_allocated ?? 0, 'Allocated amount'),
+      0n
+    );
+    const remaining = dueKobo - paidKobo - waivedKobo;
+    if (remaining > 0n) {
+      totalOutstandingKobo += remaining;
+    }
+  }
+
+  if (totalOutstandingKobo > 0n) {
+    const err = new Error(
+      `Cannot clear member: ₦${fromKobo(totalOutstandingKobo)} in outstanding dues remains unpaid.`
+    );
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const clearedAt = new Date().toISOString();
+
+  const { data: updated, error: updateError } = await supabase
+    .from('memberships')
+    .update({
+      cleared_at: clearedAt,
+      cleared_by: actorId,
+      updated_at: clearedAt,
+    })
+    .eq('id', membershipId)
+    .select('id, cleared_at, cleared_by')
+    .single();
+
+  if (updateError) throw updateError;
+
+  const { error: auditError } = await supabase.from('audit_logs').insert({
+    cds_group_id: groupId,
+    actor_id: actorId,
+    action: 'member_cleared',
+    entity_type: 'membership',
+    entity_id: membershipId,
+    new_values: {
+      state_code: membership.members?.state_code,
+      full_name: membership.members?.full_name,
+      cleared_at: clearedAt,
+    },
+  });
+
+  if (auditError) {
+    console.error('Failed to write audit log for member clearance:', auditError.message);
+  }
+
+  return updated;
 }

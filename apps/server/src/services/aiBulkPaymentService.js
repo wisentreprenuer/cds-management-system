@@ -262,7 +262,6 @@ export async function executeApprovedBulkPayments({ groupId, items, recordedBy }
         amountReceived: item.amountReceived,
         paymentMethod: item.paymentMethod || 'bank_transfer',
         reference: item.reference || null,
-        notes: item.notes || 'Recorded via AI bulk payment approval',
         recordedBy,
         allocations: item.allocations || [],
       });

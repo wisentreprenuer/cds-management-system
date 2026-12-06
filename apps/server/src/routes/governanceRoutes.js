@@ -16,49 +16,49 @@ const router = Router();
 router.get(
   '/groups/:groupId/leadership',
   authenticateUser,
-  authorizeGroupRole('owner', 'admin', 'treasurer', 'payment_recorder', 'viewer'),
+  authorizeGroupRole('owner', 'admin', 'president', 'vice_president', 'secretary', 'treasurer', 'payment_recorder', 'viewer'),
   getLeadershipController
 );
 
 router.post(
   '/groups/:groupId/leadership',
   authenticateUser,
-  authorizeGroupRole('owner', 'admin'),
+  authorizeGroupRole('owner', 'admin', 'president', 'vice_president'),
   assignLeadershipController
 );
 
 router.patch(
   '/groups/:groupId/leadership/:assignmentId/end',
   authenticateUser,
-  authorizeGroupRole('owner', 'admin'),
+  authorizeGroupRole('owner', 'admin', 'president', 'vice_president'),
   endLeadershipController
 );
 
 router.get(
   '/groups/:groupId/admins',
   authenticateUser,
-  authorizeGroupRole('owner', 'admin', 'treasurer', 'payment_recorder', 'viewer'),
+  authorizeGroupRole('owner', 'admin', 'president', 'vice_president', 'secretary', 'treasurer', 'payment_recorder', 'viewer'),
   getGroupAdminsController
 );
 
 router.post(
   '/groups/:groupId/admins',
   authenticateUser,
-  authorizeGroupRole('owner', 'admin'),
+  authorizeGroupRole('owner', 'admin', 'president', 'vice_president'),
   grantGroupAdminController
 );
 
 router.patch(
   '/groups/:groupId/admins/:adminId/revoke',
   authenticateUser,
-  authorizeGroupRole('owner', 'admin'),
+  authorizeGroupRole('owner', 'admin', 'president', 'vice_president'),
   revokeGroupAdminController
 );
 
 router.get(
   '/groups/:groupId/audit-logs',
   authenticateUser,
-  authorizeGroupRole('owner', 'admin', 'treasurer', 'viewer'),
+  authorizeGroupRole('owner', 'admin', 'president', 'vice_president', 'secretary', 'treasurer', 'viewer'),
   getGroupAuditLogsController
 );
 

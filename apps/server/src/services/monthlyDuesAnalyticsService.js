@@ -48,7 +48,8 @@ export async function getMonthlyDuesAnalytics({ groupId, month, status, page = 1
                 memberships!inner (
                     cds_group_id,
                     members!inner (
-                        state_code
+                        state_code,
+                        full_name
                     )
                 )
             `
@@ -149,6 +150,7 @@ export async function getMonthlyDuesAnalytics({ groupId, month, status, page = 1
 
     return {
       stateCode: obligation.memberships.members.state_code,
+      fullName: obligation.memberships.members.full_name,
       amountDue: fromKobo(amountDueKobo),
       amountPaid: fromKobo(amountPaidKobo),
       amountWaived: fromKobo(amountWaivedKobo),

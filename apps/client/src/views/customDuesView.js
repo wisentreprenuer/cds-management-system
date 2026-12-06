@@ -1,9 +1,9 @@
 import { api } from '../api/client.js';
-import { escapeHtml, formatDate, formatNaira, statusBadge } from '../utils/format.js';
+import { escapeHtml, formatDate, formatNaira, formatNetDue, statusBadge } from '../utils/format.js';
 import { renderEmpty, renderError, renderLoading, showToast } from '../components/ui.js';
 
 export async function renderCustomDuesView(container, group) {
-  const canCreate = ['owner', 'admin'].includes(group.role);
+  const canCreate = ['owner', 'admin', 'president', 'vice_president'].includes(group.role);
 
   container.innerHTML = `
     <div class="space-y-6">
@@ -185,7 +185,6 @@ export async function renderCustomDuesView(container, group) {
                   <th scope="col" class="px-4 py-3">Member Name</th>
                   <th scope="col" class="px-4 py-3">Amount Due</th>
                   <th scope="col" class="px-4 py-3">Paid</th>
-                  <th scope="col" class="px-4 py-3">Waived</th>
                   <th scope="col" class="px-4 py-3">Outstanding</th>
                   <th scope="col" class="px-4 py-3">Status</th>
                 </tr>
@@ -197,9 +196,8 @@ export async function renderCustomDuesView(container, group) {
                   <tr>
                     <td class="px-4 py-3 font-semibold text-slate-900">${escapeHtml(o.stateCode)}</td>
                     <td class="px-4 py-3 text-slate-900">${escapeHtml(o.fullName)}</td>
-                    <td class="px-4 py-3">${escapeHtml(formatNaira(o.amountDue))}</td>
+                    <td class="px-4 py-3">${escapeHtml(formatNetDue(o.amountDue, o.amountWaived))}</td>
                     <td class="px-4 py-3 text-emerald-700">${escapeHtml(formatNaira(o.amountPaid))}</td>
-                    <td class="px-4 py-3 text-sky-700">${escapeHtml(formatNaira(o.amountWaived))}</td>
                     <td class="px-4 py-3 font-semibold">${escapeHtml(formatNaira(o.outstandingBalance))}</td>
                     <td class="px-4 py-3">${statusBadge(o.status)}</td>
                   </tr>

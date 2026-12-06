@@ -7,7 +7,6 @@ export async function recordPayment({
   amountReceived,
   paymentMethod,
   reference,
-  notes,
   recordedBy,
   allocations = [],
 }) {
@@ -63,7 +62,11 @@ export async function recordPayment({
 
   const membership = memberships.find((item) => item.status === 'active') ?? memberships[0];
 
-  // 6. Validate allocation structure.
+  // 6. Validate allocation structure (full payments only; no unapplied credit).
+  if (allocations.length === 0) {
+    throw new Error('At least one due must be selected for payment.');
+  }
+
   const obligationIds = allocations.map((allocation) => allocation.obligationId);
 
   if (
@@ -90,9 +93,13 @@ export async function recordPayment({
     };
   });
 
-  // 7. Ensure allocations do not exceed the payment.
+  // 7. Ensure allocations match the full payment received (no unapplied credit).
   if (totalAllocatedKobo > receivedKobo) {
     throw new Error('Total allocations cannot exceed the amount received.');
+  }
+
+  if (totalAllocatedKobo !== receivedKobo) {
+    throw new Error('Amount received must exactly match the total of selected dues.');
   }
 
   // 8. Validate obligations, if allocations were provided.
@@ -131,6 +138,10 @@ export async function recordPayment({
       if (allocation.amountKobo > outstandingKobo) {
         throw new Error(`Allocation exceeds outstanding balance for obligation ${obligation.id}.`);
       }
+
+      if (allocation.amountKobo !== outstandingKobo) {
+        throw new Error('Partial payments are not allowed; each due must be paid in full.');
+      }
     }
   }
 
@@ -141,7 +152,6 @@ export async function recordPayment({
     p_amount_received: fromKobo(receivedKobo),
     p_payment_method: paymentMethod || 'bank_transfer',
     p_reference: reference || null,
-    p_notes: notes || null,
     p_recorded_by: recordedBy,
     p_allocations: normalizedAllocations.map((allocation) => ({
       obligation_id: allocation.obligationId,

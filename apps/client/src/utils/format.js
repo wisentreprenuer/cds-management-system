@@ -16,18 +16,25 @@ export function formatNaira(amount) {
   })}`;
 }
 
+export function formatNetDue(amountDue, amountWaived) {
+  const due = Number(amountDue ?? 0);
+  const waived = Number(amountWaived ?? 0);
+  const net = Number.isFinite(due) && Number.isFinite(waived) ? Math.max(0, due - waived) : 0;
+  return formatNaira(net);
+}
+
 export function formatDate(value) {
   if (!value) return '—';
   const str = String(value).slice(0, 10);
   return str;
 }
 
-export function formatMonthLabel(billingPeriod) {
+export function formatMonthLabel(billingPeriod, monthStyle = 'short') {
   if (!billingPeriod) return '—';
   const [year, month] = String(billingPeriod).split('-');
   if (!year || !month) return billingPeriod;
   const date = new Date(Date.UTC(Number(year), Number(month) - 1, 1));
-  return date.toLocaleDateString('en-NG', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+  return date.toLocaleDateString('en-NG', { month: monthStyle, year: 'numeric', timeZone: 'UTC' });
 }
 
 export function statusBadge(status) {

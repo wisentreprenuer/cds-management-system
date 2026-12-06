@@ -47,8 +47,10 @@ function createModalDialog(id, titleText, bodyHtml) {
 }
 
 export function openQuickActionsSheet(group, onActionSuccess) {
-  const canRecord = ['owner', 'admin', 'treasurer', 'payment_recorder'].includes(group.role);
-  const canManage = ['owner', 'admin'].includes(group.role);
+  const canRecord = ['treasurer', 'payment_recorder'].includes(group.role);
+  const canManage = ['owner', 'admin', 'president', 'vice_president', 'secretary'].includes(
+    group.role
+  );
 
   document.getElementById('quick-actions-sheet')?.remove();
   const dialog = document.createElement('dialog');
@@ -236,8 +238,8 @@ export function openQuickPaymentModal(group, onSuccess) {
 
         <div class="grid grid-cols-2 gap-3">
           <div>
-            <label for="qp-amount" class="block text-sm font-medium text-slate-700">Amount (₦) *</label>
-            <input id="qp-amount" name="amountReceived" type="number" step="0.01" min="0.01" required class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+            <label for="qp-amount" class="block text-sm font-medium text-slate-700">Total Amount (₦) *</label>
+            <input id="qp-amount" name="amountReceived" type="number" step="0.01" min="0.01" readonly required placeholder="0.00" class="mt-1 block w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-900" />
           </div>
           <div>
             <label for="qp-method" class="block text-sm font-medium text-slate-700">Method</label>
@@ -263,10 +265,6 @@ export function openQuickPaymentModal(group, onSuccess) {
             <label class="inline-flex items-center gap-1.5 cursor-pointer">
               <input type="radio" name="qpCategory" value="custom" class="accent-teal-700" />
               <span>Custom Due</span>
-            </label>
-            <label class="inline-flex items-center gap-1.5 cursor-pointer">
-              <input type="radio" name="qpCategory" value="credit" class="accent-teal-700" />
-              <span>Unapplied Credit</span>
             </label>
           </div>
           <div id="qp-month-wrap">
@@ -301,6 +299,7 @@ export function openQuickPaymentModal(group, onSuccess) {
   const customSelect = dialog.querySelector('#qp-custom-due-select');
   const duesBox = dialog.querySelector('#qp-dues-box');
   let unpaidObligations = [];
+  const selectedIds = new Set();
 
   api
     .getCustomDues(group.groupId)
@@ -323,10 +322,6 @@ export function openQuickPaymentModal(group, onSuccess) {
     const category = dialog.querySelector('input[name="qpCategory"]:checked')?.value || 'monthly';
     monthWrap.classList.toggle('hidden', category !== 'monthly');
     customWrap.classList.toggle('hidden', category !== 'custom');
-    if (category === 'credit') {
-      duesBox.textContent = 'Full payment will be stored as unapplied credit.';
-      return;
-    }
     if (!stateInput.value.trim()) {
       duesBox.textContent =
         category === 'monthly'
@@ -353,10 +348,26 @@ export function openQuickPaymentModal(group, onSuccess) {
       pickedCustomName &&
       filtered.some((o) => o.dueName === pickedCustomName);
 
+    if (hasMatch) {
+      const m = filtered.find((o) => o.billingPeriod === pickedPeriod);
+      if (m) selectedIds.add(m.id);
+    }
+    if (hasCustomMatch) {
+      const m = filtered.find((o) => o.dueName === pickedCustomName);
+      if (m) selectedIds.add(m.id);
+    }
+
     duesBox.innerHTML = `
+      <div class="mb-2 flex items-center justify-between gap-2">
+        <span class="font-semibold text-slate-800">${category === 'monthly' ? 'Check Month(s) Paid:' : 'Check Custom Due(s):'}</span>
+        <div class="flex gap-1.5">
+          <button type="button" id="qp-select-all" class="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700">All (${filtered.length})</button>
+          <button type="button" id="qp-clear-all" class="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600">Clear</button>
+        </div>
+      </div>
       ${
         category === 'monthly' && pickedPeriod && !hasMatch
-          ? `<p class="mb-2 rounded bg-amber-50 border border-amber-200 px-2 py-1 text-amber-800">No unpaid obligation for <strong>${escapeHtml(formatMonthLabel(pickedPeriod))}</strong>. Select another unpaid month below:</p>`
+          ? `<p class="mb-2 rounded bg-amber-50 border border-amber-200 px-2 py-1 text-amber-800">No unpaid obligation for <strong>${escapeHtml(formatMonthLabel(pickedPeriod))}</strong>. Select any unpaid month(s) below:</p>`
           : ''
       }
       ${
@@ -366,38 +377,54 @@ export function openQuickPaymentModal(group, onSuccess) {
       }
       ${filtered
         .map((o) => {
-          const isPicked =
-            (category === 'monthly' && o.billingPeriod === pickedPeriod) ||
-            (category === 'custom' && pickedCustomName && o.dueName === pickedCustomName);
+          const isChecked = selectedIds.has(o.id);
           return `
         <div class="flex items-center justify-between gap-2 py-1.5 border-b border-slate-200 last:border-0">
           <label class="inline-flex items-center gap-2 text-xs text-slate-800 cursor-pointer">
-            <input type="checkbox" class="qp-alloc-check accent-teal-700" data-id="${escapeHtml(o.id)}" ${isPicked ? 'checked' : ''} />
-            <span><strong>${o.dueType === 'monthly' ? escapeHtml(formatMonthLabel(o.billingPeriod)) : escapeHtml(o.dueName)}</strong> (${escapeHtml(formatNaira(o.outstandingBalance))})</span>
+            <input type="checkbox" class="qp-alloc-check accent-teal-700" data-id="${escapeHtml(o.id)}" data-max="${escapeHtml(o.outstandingBalance)}" ${isChecked ? 'checked' : ''} />
+            <span><strong>${o.dueType === 'monthly' ? escapeHtml(formatMonthLabel(o.billingPeriod)) : escapeHtml(o.dueName)}</strong></span>
           </label>
-          <input type="number" step="0.01" min="0.01" max="${escapeHtml(o.outstandingBalance)}" value="${escapeHtml(o.outstandingBalance)}" data-qp-amt="${escapeHtml(o.id)}" class="qp-amt-input w-24 rounded border border-slate-300 bg-white px-2 py-1 text-xs" />
+          <span class="text-xs font-semibold text-slate-900">${escapeHtml(formatNaira(o.outstandingBalance))}</span>
         </div>
       `;
         })
         .join('')}
+      <p id="qp-selected-summary" class="mt-1.5 text-[11px] font-medium text-teal-800"></p>
     `;
 
+    const summaryEl = duesBox.querySelector('#qp-selected-summary');
     const syncTotal = () => {
-      const total = [...duesBox.querySelectorAll('.qp-alloc-check:checked')].reduce((sum, cb) => {
-        const val = Number(
-          duesBox.querySelector(`input[data-qp-amt="${cb.dataset.id}"]`)?.value || 0
-        );
+      const checked = [...duesBox.querySelectorAll('.qp-alloc-check:checked')];
+      const total = checked.reduce((sum, cb) => {
+        const val = Number(cb.dataset.max || 0);
         return sum + (Number.isFinite(val) ? val : 0);
       }, 0);
-      if (total > 0) amountInput.value = total.toFixed(2);
+      amountInput.value = total > 0 ? total.toFixed(2) : '';
+      if (summaryEl) {
+        summaryEl.textContent = checked.length
+          ? `${checked.length} selected — Total: ${formatNaira(total)}`
+          : 'No obligations selected yet.';
+      }
     };
     syncTotal();
-    duesBox
-      .querySelectorAll('.qp-alloc-check')
-      .forEach((cb) => cb.addEventListener('change', syncTotal));
+    duesBox.querySelectorAll('.qp-alloc-check').forEach((cb) =>
+      cb.addEventListener('change', () => {
+        if (cb.checked) selectedIds.add(cb.dataset.id);
+        else selectedIds.delete(cb.dataset.id);
+        syncTotal();
+      })
+    );
     duesBox
       .querySelectorAll('.qp-amt-input')
       .forEach((inp) => inp.addEventListener('input', syncTotal));
+    duesBox.querySelector('#qp-select-all')?.addEventListener('click', () => {
+      filtered.forEach((o) => selectedIds.add(o.id));
+      renderQpDues();
+    });
+    duesBox.querySelector('#qp-clear-all')?.addEventListener('click', () => {
+      filtered.forEach((o) => selectedIds.delete(o.id));
+      renderQpDues();
+    });
   }
 
   async function loadQpDues(warnIfEmpty = false) {
@@ -407,6 +434,7 @@ export function openQuickPaymentModal(group, onSuccess) {
       return;
     }
     duesBox.textContent = 'Loading unpaid obligations...';
+    selectedIds.clear();
     try {
       const res = await api.getMemberFinancialSummary(group.groupId, code);
       unpaidObligations = (res.data.obligations || []).filter(
@@ -434,8 +462,12 @@ export function openQuickPaymentModal(group, onSuccess) {
     const fd = new FormData(e.target);
     const allocations = [...duesBox.querySelectorAll('.qp-alloc-check:checked')].map((cb) => ({
       obligationId: cb.dataset.id,
-      amount: Number(duesBox.querySelector(`input[data-qp-amt="${cb.dataset.id}"]`).value),
+      amount: Number(cb.dataset.max || 0),
     }));
+    if (allocations.length === 0) {
+      showToast('Select at least one unpaid due to record payment.', 'warning');
+      return;
+    }
 
     const btn = dialog.querySelector('#qp-submit');
     btn.disabled = true;
@@ -467,8 +499,8 @@ export function openQuickMemberModal(group, onSuccess) {
       <form id="qm-form" class="space-y-3">
         <div class="grid grid-cols-2 gap-3">
           <div>
-            <label for="qm-state" class="block text-xs font-medium text-slate-700">State Code *</label>
-            <input id="qm-state" name="stateCode" required autofocus autocorrect="off" autocapitalize="characters" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+            <label for="qm-state" class="block text-xs font-medium text-slate-700">NYSC State Code *</label>
+            <input id="qm-state" name="stateCode" required autofocus autocorrect="off" autocapitalize="characters" placeholder="e.g. DT/26A/1234" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
           </div>
           <div>
             <label for="qm-callup" class="block text-xs font-medium text-slate-700">Call-up Number *</label>

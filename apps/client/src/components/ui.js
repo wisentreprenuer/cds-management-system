@@ -28,14 +28,85 @@ export function showToast(message, type = 'success') {
   }, 4000);
 }
 
-export function renderLoading(label = 'Loading...') {
+function renderSkeletonKpiGrid(count = 4, gridCols = 'sm:grid-cols-2 xl:grid-cols-4') {
   return `
-    <div class="flex items-center justify-center py-12 text-slate-500" role="status">
-      <svg class="mr-2.5 h-5 w-5 animate-spin text-teal-700" viewBox="0 0 24 24" fill="none">
-        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
-      </svg>
-      <span>${escapeHtml(label)}</span>
+    <div class="grid gap-4 ${gridCols}">
+      ${Array.from({ length: count })
+        .map(
+          () => `
+        <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+          <div class="h-3 w-28 rounded bg-slate-200"></div>
+          <div class="h-7 w-36 rounded bg-slate-200"></div>
+          <div class="h-3 w-24 rounded bg-slate-100"></div>
+        </div>
+      `
+        )
+        .join('')}
+    </div>
+  `;
+}
+
+function renderSkeletonTable(rows = 5) {
+  return `
+    <div class="rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden">
+      <div class="border-b border-slate-200 px-6 py-4 flex items-center justify-between">
+        <div class="h-4 w-44 rounded bg-slate-200"></div>
+        <div class="h-3 w-20 rounded bg-slate-100"></div>
+      </div>
+      <div class="divide-y divide-slate-100 px-6 py-2">
+        ${Array.from({ length: rows })
+          .map(
+            () => `
+          <div class="py-3.5 grid grid-cols-4 gap-4 items-center">
+            <div class="h-3.5 w-24 rounded bg-slate-200"></div>
+            <div class="h-3.5 w-32 rounded bg-slate-100"></div>
+            <div class="h-3.5 w-20 rounded bg-slate-100"></div>
+            <div class="h-5 w-16 rounded-full bg-slate-200 justify-self-end"></div>
+          </div>
+        `
+          )
+          .join('')}
+      </div>
+    </div>
+  `;
+}
+
+export function renderLoading(label = 'Loading...', variant = 'default') {
+  let body = '';
+
+  if (variant === 'dashboard') {
+    body = `
+      <div class="space-y-6">
+        <div class="flex items-center justify-between">
+          <div class="space-y-2">
+            <div class="h-6 w-48 rounded bg-slate-200"></div>
+            <div class="h-3.5 w-72 rounded bg-slate-100"></div>
+          </div>
+          <div class="h-9 w-32 rounded-lg bg-slate-200"></div>
+        </div>
+        ${renderSkeletonKpiGrid(4)}
+        ${renderSkeletonTable(5)}
+      </div>
+    `;
+  } else if (variant === 'detail') {
+    body = `
+      <div class="space-y-6">
+        <div class="rounded-xl border border-slate-200 bg-white p-6 shadow-xs space-y-3">
+          <div class="h-6 w-56 rounded bg-slate-200"></div>
+          <div class="h-3.5 w-80 rounded bg-slate-100"></div>
+        </div>
+        ${renderSkeletonKpiGrid(3, 'sm:grid-cols-3')}
+        ${renderSkeletonTable(4)}
+      </div>
+    `;
+  } else {
+    body = renderSkeletonTable(5);
+  }
+
+  return `
+    <div class="animate-pulse" role="status" aria-busy="true">
+      <span class="sr-only">${escapeHtml(label)}</span>
+      ${body}
     </div>
   `;
 }
@@ -58,12 +129,44 @@ export function renderEmpty(title, subtitle = '') {
   `;
 }
 
-export function renderKpiCard({ label, value, hint = '', accent = 'text-slate-900' }) {
+export function renderKpiCard({
+  label,
+  value,
+  hint = '',
+  accent = 'text-slate-900',
+  tier = 'default',
+}) {
+  const tierClasses =
+    tier === 'primary'
+      ? 'border-2 shadow-sm'
+      : tier === 'muted'
+        ? 'border-slate-200/80 bg-slate-100/80 shadow-none'
+        : 'border-slate-200 bg-white shadow-xs';
+
+  const cardBg =
+    tier === 'primary'
+      ? accent.includes('emerald')
+        ? 'border-emerald-200 bg-emerald-50/40'
+        : accent.includes('rose')
+          ? 'border-rose-200 bg-rose-50/40'
+          : 'border-teal-200 bg-teal-50/30'
+      : tierClasses;
+
+  const labelClass =
+    tier === 'muted' ? 'text-slate-400' : tier === 'primary' ? 'text-slate-600' : 'text-slate-500';
+  const valueClass =
+    tier === 'primary'
+      ? `mt-2 text-3xl font-extrabold tracking-tight ${accent}`
+      : tier === 'muted'
+        ? 'mt-2 text-xl font-semibold text-slate-500'
+        : `mt-2 text-2xl font-bold ${accent}`;
+  const hintClass = tier === 'muted' ? 'text-slate-400' : 'text-slate-500';
+
   return `
-    <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-      <p class="text-xs font-medium uppercase tracking-wide text-slate-500">${escapeHtml(label)}</p>
-      <p class="mt-2 text-2xl font-bold ${accent}">${escapeHtml(value)}</p>
-      ${hint ? `<p class="mt-1 text-xs text-slate-500">${escapeHtml(hint)}</p>` : ''}
+    <div class="rounded-xl border p-5 ${cardBg}">
+      <p class="text-xs font-medium uppercase tracking-wide ${labelClass}">${escapeHtml(label)}</p>
+      <p class="${valueClass}">${escapeHtml(value)}</p>
+      ${hint ? `<p class="mt-1 text-xs ${hintClass}">${escapeHtml(hint)}</p>` : ''}
     </div>
   `;
 }

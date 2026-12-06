@@ -1,22 +1,23 @@
 import { api } from '../api/client.js';
-import { escapeHtml, formatNaira, formatPaymentMethod } from '../utils/format.js';
+import { escapeHtml, formatMonthLabel, formatNaira, formatPaymentMethod } from '../utils/format.js';
 import { renderEmpty, renderError, renderKpiCard, renderLoading } from '../components/ui.js';
 
 export async function renderDashboardView(container, group) {
-  container.innerHTML = renderLoading('Loading dashboard summary...');
+  container.innerHTML = renderLoading('Loading dashboard summary...', 'dashboard');
 
   try {
     const res = await api.getDashboard(group.groupId);
     const data = res.data;
     const monthly = data.monthlyPerformance.financials;
     const overall = data.overallFinancials;
+    const monthLabel = formatMonthLabel(data.currentMonth, 'long');
 
     container.innerHTML = `
       <div class="space-y-6">
         <div class="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2 class="text-xl font-bold text-slate-900">Group Dashboard</h2>
-            <p class="text-sm text-slate-600">${escapeHtml(group.groupName)} &middot; Current month: ${escapeHtml(data.currentMonth)}</p>
+            <p class="text-sm text-slate-600">${escapeHtml(group.groupName)} &middot; Current month: ${escapeHtml(monthLabel)}</p>
           </div>
           <div class="flex flex-wrap gap-2">
             <a href="#/payments" class="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800">Record Payment</a>
@@ -25,10 +26,10 @@ export async function renderDashboardView(container, group) {
         </div>
 
         <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          ${renderKpiCard({ label: 'Active Members', value: String(data.activeMembers), hint: `${data.membersWithOutstandingDues} member(s) with outstanding balance` })}
-          ${renderKpiCard({ label: `Monthly Expected (${data.currentMonth})`, value: formatNaira(monthly.expectedAmount), hint: `Waived: ${formatNaira(monthly.waivedAmount)}` })}
-          ${renderKpiCard({ label: `Monthly Collected (${data.currentMonth})`, value: formatNaira(monthly.collectedAmount), accent: 'text-emerald-700', hint: `Collection rate: ${monthly.collectionRate}%` })}
-          ${renderKpiCard({ label: 'Total Group Outstanding', value: formatNaira(overall.totalOutstanding), accent: Number(overall.totalOutstanding) > 0 ? 'text-rose-700' : 'text-emerald-700', hint: `Overall collected: ${formatNaira(overall.totalAmountCollected)}` })}
+          ${renderKpiCard({ label: `Monthly Collected (${monthLabel})`, value: formatNaira(monthly.collectedAmount), accent: 'text-emerald-700', hint: `Collection rate: ${monthly.collectionRate}%`, tier: 'primary' })}
+          ${renderKpiCard({ label: `Total Outstanding (${monthLabel})`, value: formatNaira(monthly.outstandingAmount), accent: Number(monthly.outstandingAmount) > 0 ? 'text-rose-700' : 'text-emerald-700', hint: `Overall collected: ${formatNaira(overall.totalAmountCollected)}`, tier: 'primary' })}
+          ${renderKpiCard({ label: `Monthly Expected (${monthLabel})`, value: formatNaira(monthly.expectedAmount), accent: 'text-slate-800', tier: 'default' })}
+          ${renderKpiCard({ label: 'Active Members', value: String(data.activeMembers), hint: `${data.membersWithOutstandingDues} member(s) with outstanding balance`, tier: 'muted' })}
         </div>
 
         <div class="rounded-xl border border-slate-200 bg-white shadow-xs">

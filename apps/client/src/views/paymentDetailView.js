@@ -7,10 +7,10 @@ import {
   formatPaymentMethod,
   statusBadge,
 } from '../utils/format.js';
-import { renderEmpty, renderError, renderKpiCard, renderLoading } from '../components/ui.js';
+import { renderError, renderLoading } from '../components/ui.js';
 
 export async function renderPaymentDetailView(container, group, paymentId) {
-  container.innerHTML = renderLoading('Loading transaction details...');
+  container.innerHTML = renderLoading('Loading transaction details...', 'detail');
 
   try {
     const res = await api.getPaymentDetails(group.groupId, paymentId);
@@ -38,12 +38,6 @@ export async function renderPaymentDetailView(container, group, paymentId) {
           </div>
         </div>
 
-        <div class="grid gap-4 sm:grid-cols-3">
-          ${renderKpiCard({ label: 'Amount Received', value: formatNaira(p.amountReceived), accent: 'text-slate-900' })}
-          ${renderKpiCard({ label: 'Allocated', value: formatNaira(p.allocatedAmount), accent: 'text-emerald-700' })}
-          ${renderKpiCard({ label: 'Unapplied Credit', value: formatNaira(p.unappliedCredit), accent: Number(p.unappliedCredit) > 0 ? 'text-amber-700' : 'text-slate-600' })}
-        </div>
-
         <div class="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
           <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
             <div>
@@ -61,6 +55,10 @@ export async function renderPaymentDetailView(container, group, paymentId) {
 
           <dl class="mt-4 grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
             <div>
+              <dt class="text-xs font-medium text-slate-500">Amount Received</dt>
+              <dd class="mt-0.5 text-base font-bold text-emerald-700">${escapeHtml(formatNaira(p.amountReceived))}</dd>
+            </div>
+            <div>
               <dt class="text-xs font-medium text-slate-500">Payment Method</dt>
               <dd class="mt-0.5 font-medium text-slate-900">${escapeHtml(formatPaymentMethod(p.paymentMethod))}</dd>
             </div>
@@ -76,51 +74,29 @@ export async function renderPaymentDetailView(container, group, paymentId) {
               <dt class="text-xs font-medium text-slate-500">Recorded By</dt>
               <dd class="mt-0.5 font-medium text-slate-900">${escapeHtml(p.recordedByName || 'Administrator')}</dd>
             </div>
-            <div class="sm:col-span-2">
-              <dt class="text-xs font-medium text-slate-500">Notes</dt>
-              <dd class="mt-0.5 text-slate-800">${escapeHtml(p.notes || '—')}</dd>
+            <div class="sm:col-span-2 lg:col-span-3">
+              <dt class="text-xs font-medium text-slate-500">Dues Paid</dt>
+              <dd class="mt-1.5 flex flex-wrap gap-2">
+                ${
+                  p.allocations.length === 0
+                    ? '<span class="text-slate-500">—</span>'
+                    : p.allocations
+                        .map(
+                          (a) => `
+                    <span class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-800">
+                      <span>${escapeHtml(a.dueName)}</span>
+                      <span class="text-slate-400">&middot;</span>
+                      <span class="text-slate-600">${a.billingPeriod ? escapeHtml(formatMonthLabel(a.billingPeriod)) : escapeHtml(formatDate(a.dueDate))}</span>
+                      <span class="text-slate-400">&middot;</span>
+                      <span class="font-semibold text-emerald-700">${escapeHtml(formatNaira(a.amountAllocated))}</span>
+                    </span>
+                  `
+                        )
+                        .join('')
+                }
+              </dd>
             </div>
           </dl>
-        </div>
-
-        <div class="rounded-xl border border-slate-200 bg-white shadow-xs">
-          <div class="border-b border-slate-200 px-6 py-4">
-            <h3 class="text-base font-semibold text-slate-900">Payment Allocations (${p.allocations.length})</h3>
-          </div>
-          ${
-            p.allocations.length === 0
-              ? `<div class="p-6">${renderEmpty('This payment has no allocations yet.', 'The full amount is currently held as unapplied credit.')}</div>`
-              : `
-            <div tabindex="0" role="region" aria-label="Transaction allocations" class="table-wrapper">
-              <table class="min-w-full divide-y divide-slate-200 text-left text-sm">
-                <thead class="bg-slate-50 text-xs font-semibold uppercase text-slate-600">
-                  <tr>
-                    <th scope="col" class="px-4 py-3">Due</th>
-                    <th scope="col" class="px-4 py-3">Type</th>
-                    <th scope="col" class="px-4 py-3">Period / Due Date</th>
-                    <th scope="col" class="px-4 py-3">Obligation Total</th>
-                    <th scope="col" class="px-4 py-3">Allocated</th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-slate-100 bg-white">
-                  ${p.allocations
-                    .map(
-                      (a) => `
-                    <tr>
-                      <td class="px-4 py-3 font-medium text-slate-900">${escapeHtml(a.dueName)}</td>
-                      <td class="px-4 py-3 capitalize text-slate-600">${escapeHtml(a.dueType)}</td>
-                      <td class="px-4 py-3 text-slate-600">${a.billingPeriod ? escapeHtml(formatMonthLabel(a.billingPeriod)) : escapeHtml(formatDate(a.dueDate))}</td>
-                      <td class="px-4 py-3 text-slate-700">${escapeHtml(formatNaira(a.amountDue))}</td>
-                      <td class="px-4 py-3 font-semibold text-emerald-700">${escapeHtml(formatNaira(a.amountAllocated))}</td>
-                    </tr>
-                  `
-                    )
-                    .join('')}
-                </tbody>
-              </table>
-            </div>
-          `
-          }
         </div>
       </div>
     `;

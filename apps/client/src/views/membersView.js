@@ -1,14 +1,19 @@
 import { api } from '../api/client.js';
-import { escapeHtml, statusBadge } from '../utils/format.js';
+import { escapeHtml, formatDate, formatNaira, statusBadge } from '../utils/format.js';
 import { renderEmpty, renderError, renderLoading, showToast } from '../components/ui.js';
 
 export async function renderMembersView(container, group) {
-  const canEdit = ['owner', 'admin'].includes(group.role);
+  const canEdit = ['owner', 'admin', 'president', 'vice_president', 'secretary'].includes(
+    group.role
+  );
+  const canClear = group.role === 'treasurer';
   const state = {
+    tab: 'all',
     page: 1,
     limit: 20,
     status: '',
     search: '',
+    clearanceFilter: 'all',
   };
 
   container.innerHTML = `
@@ -35,8 +40,8 @@ export async function renderMembersView(container, group) {
           </div>
           <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <div>
-              <label for="reg-state-code" class="block text-sm font-medium text-slate-700">State Code *</label>
-              <input id="reg-state-code" name="stateCode" required autocorrect="off" autocapitalize="characters" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              <label for="reg-state-code" class="block text-sm font-medium text-slate-700">NYSC State Code *</label>
+              <input id="reg-state-code" name="stateCode" required autocorrect="off" autocapitalize="characters" placeholder="e.g. DT/26A/1234" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
             </div>
             <div>
               <label for="reg-callup" class="block text-sm font-medium text-slate-700">Call-up Number *</label>
@@ -71,32 +76,60 @@ export async function renderMembersView(container, group) {
           : ''
       }
 
-      <search>
-        <form id="member-filter-form" class="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-          <div class="min-w-[200px] flex-1">
-            <label for="member-search" class="block text-xs font-medium text-slate-600">Search State Code or Name</label>
-            <input id="member-search" type="search" placeholder="Search..." class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-          </div>
-          <div>
-            <label for="member-status" class="block text-xs font-medium text-slate-600">Status</label>
-            <select id="member-status" class="mt-1 block rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
-              <option value="">All statuses</option>
-              <option value="active">Active</option>
-              <option value="relocated">Relocated</option>
-              <option value="completed">Passed Out</option>
-              <option value="inactive">Inactive</option>
-              <option value="withdrawn">Withdrawn</option>
-            </select>
-          </div>
-          <button type="submit" class="rounded-lg bg-slate-800 px-4 py-2 text-sm font-medium text-white hover:bg-slate-900">Search</button>
-        </form>
-      </search>
+      <div class="flex flex-wrap gap-2 border-b border-slate-200 pb-2">
+        <button type="button" data-member-tab="all" class="member-tab-btn rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white">All Members</button>
+        <button type="button" data-member-tab="clearance" class="member-tab-btn rounded-lg bg-white border border-slate-300 px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Passing-Out &amp; Clearance</button>
+      </div>
 
-      <div id="members-table-container"></div>
+      <div id="all-members-panel" class="space-y-4">
+        <search>
+          <form id="member-filter-form" class="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+            <div class="min-w-[200px] flex-1">
+              <label for="member-search" class="block text-xs font-medium text-slate-600">Search State Code or Name</label>
+              <input id="member-search" type="search" placeholder="Search..." class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label for="member-status" class="block text-xs font-medium text-slate-600">Status</label>
+              <select id="member-status" class="mt-1 block rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+                <option value="">All statuses</option>
+                <option value="active">Active</option>
+                <option value="completed">Passed Out</option>
+                <option value="cleared">Cleared</option>
+                <option value="inactive">Inactive</option>
+                <option value="relocated">Relocated</option>
+                <option value="withdrawn">Withdrawn</option>
+              </select>
+            </div>
+            <button type="submit" class="rounded-lg bg-slate-800 px-4 py-2 text-sm font-medium text-white hover:bg-slate-900">Search</button>
+          </form>
+        </search>
+
+        <div id="members-table-container"></div>
+      </div>
+
+      <div id="clearance-panel" class="hidden space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+          <div>
+            <h3 class="text-sm font-semibold text-slate-900">Passing-Out &amp; Treasurer Clearance</h3>
+            <p class="text-xs text-slate-500">Members passing out within 60 days or already passed out. Only the Treasurer can clear members with zero outstanding dues.</p>
+          </div>
+          <select id="clearance-filter-select" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+            <option value="all">All Passing-Out &amp; Cleared</option>
+            <option value="upcoming">About to Pass Out (60 days)</option>
+            <option value="passed_out">Passed Out</option>
+            <option value="not_cleared">Not Cleared</option>
+            <option value="cleared">Cleared</option>
+          </select>
+        </div>
+        <div id="clearance-table-container"></div>
+      </div>
     </div>
   `;
 
+  const allPanel = container.querySelector('#all-members-panel');
+  const clearancePanel = container.querySelector('#clearance-panel');
   const tableContainer = container.querySelector('#members-table-container');
+  const clearanceContainer = container.querySelector('#clearance-table-container');
 
   if (canEdit) {
     const regForm = container.querySelector('#register-member-form');
@@ -135,12 +168,24 @@ export async function renderMembersView(container, group) {
     });
   }
 
-  container.querySelector('#member-filter-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
+  const applyMemberFilters = async () => {
     state.search = container.querySelector('#member-search').value.trim();
     state.status = container.querySelector('#member-status').value;
     state.page = 1;
     await loadMembers();
+  };
+
+  container.querySelector('#member-filter-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    await applyMemberFilters();
+  });
+
+  container.querySelector('#member-status').addEventListener('change', applyMemberFilters);
+
+  let memberSearchTimer = null;
+  container.querySelector('#member-search').addEventListener('input', () => {
+    clearTimeout(memberSearchTimer);
+    memberSearchTimer = setTimeout(applyMemberFilters, 300);
   });
 
   async function loadMembers() {
@@ -228,6 +273,136 @@ export async function renderMembersView(container, group) {
       tableContainer.innerHTML = renderError(error.message);
     }
   }
+
+  async function loadClearance() {
+    clearanceContainer.innerHTML = renderLoading('Loading passing-out & clearance list...');
+    try {
+      const res = await api.getClearanceMembers(group.groupId, state.clearanceFilter);
+      const { members, summary } = res.data;
+
+      const summaryHtml = `
+        <div class="grid gap-3 sm:grid-cols-4 text-xs">
+          <div class="rounded-lg border border-slate-200 bg-white p-3"><span class="text-slate-500">About to Pass Out:</span> <strong class="text-slate-900">${summary.upcoming}</strong></div>
+          <div class="rounded-lg border border-slate-200 bg-white p-3"><span class="text-slate-500">Passed Out:</span> <strong class="text-slate-900">${summary.passedOut}</strong></div>
+          <div class="rounded-lg border border-emerald-200 bg-emerald-50 p-3"><span class="text-emerald-700">Cleared:</span> <strong class="text-emerald-800">${summary.cleared}</strong></div>
+          <div class="rounded-lg border border-amber-200 bg-amber-50 p-3"><span class="text-amber-700">Not Cleared:</span> <strong class="text-amber-800">${summary.notCleared}</strong></div>
+        </div>
+      `;
+
+      if (!members.length) {
+        clearanceContainer.innerHTML = `
+          <div class="space-y-4">
+            ${summaryHtml}
+            ${renderEmpty('No members match this passing-out or clearance filter.')}
+          </div>
+        `;
+        return;
+      }
+
+      clearanceContainer.innerHTML = `
+        <div class="space-y-4">
+          ${summaryHtml}
+          <div class="rounded-xl border border-slate-200 bg-white shadow-xs">
+            <div tabindex="0" role="region" aria-label="Passing-out and clearance list" class="table-wrapper">
+              <table class="min-w-full divide-y divide-slate-200 text-left text-sm">
+                <thead class="bg-slate-50 text-xs font-semibold uppercase text-slate-600">
+                  <tr>
+                    <th scope="col" class="px-4 py-3">State Code</th>
+                    <th scope="col" class="px-4 py-3">Full Name</th>
+                    <th scope="col" class="px-4 py-3">Passing-Out Date</th>
+                    <th scope="col" class="px-4 py-3">Stage</th>
+                    <th scope="col" class="px-4 py-3">Outstanding</th>
+                    <th scope="col" class="px-4 py-3">Clearance</th>
+                    <th scope="col" class="px-4 py-3">Action</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 bg-white">
+                  ${members
+                    .map(
+                      (m) => `
+                    <tr>
+                      <td class="px-4 py-3 font-semibold text-slate-900 whitespace-nowrap">${escapeHtml(m.stateCode)}</td>
+                      <td class="px-4 py-3 text-slate-900">${escapeHtml(m.fullName)}</td>
+                      <td class="px-4 py-3 text-slate-600 whitespace-nowrap">${escapeHtml(formatDate(m.serviceEndDate))}</td>
+                      <td class="px-4 py-3 whitespace-nowrap">
+                        ${
+                          m.passingOutStage === 'passed_out'
+                            ? '<span class="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">Passed Out</span>'
+                            : '<span class="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800">Upcoming</span>'
+                        }
+                      </td>
+                      <td class="px-4 py-3 font-semibold ${Number(m.outstandingBalance) > 0 ? 'text-rose-700' : 'text-emerald-700'} whitespace-nowrap">${escapeHtml(formatNaira(m.outstandingBalance))}</td>
+                      <td class="px-4 py-3 whitespace-nowrap">
+                        ${
+                          m.isCleared
+                            ? `<span class="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">Cleared (${escapeHtml(formatDate(m.clearedAt))})</span>`
+                            : '<span class="inline-flex items-center rounded-full bg-rose-50 px-2.5 py-0.5 text-xs font-medium text-rose-700">Not Cleared</span>'
+                        }
+                      </td>
+                      <td class="px-4 py-3 whitespace-nowrap flex items-center gap-2">
+                        <a href="#/members/${escapeHtml(m.id)}" class="rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-800 hover:bg-teal-100">View</a>
+                        ${
+                          canClear && !m.isCleared
+                            ? `<button type="button" data-clear-id="${escapeHtml(m.id)}" ${Number(m.outstandingBalance) > 0 ? 'disabled title="Must settle outstanding dues first"' : ''} class="clear-member-row-btn rounded-lg bg-teal-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-40 disabled:cursor-not-allowed">Clear</button>`
+                            : ''
+                        }
+                      </td>
+                    </tr>
+                  `
+                    )
+                    .join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      `;
+
+      clearanceContainer.querySelectorAll('.clear-member-row-btn').forEach((btn) => {
+        if (btn.disabled) return;
+        btn.addEventListener('click', async () => {
+          btn.disabled = true;
+          btn.textContent = 'Clearing...';
+          try {
+            await api.clearMember(group.groupId, btn.dataset.clearId);
+            showToast('Member cleared for passing out.');
+            await loadClearance();
+          } catch (error) {
+            showToast(error.message, 'error');
+            btn.disabled = false;
+            btn.textContent = 'Clear';
+          }
+        });
+      });
+    } catch (error) {
+      clearanceContainer.innerHTML = renderError(error.message);
+    }
+  }
+
+  container.querySelectorAll('.member-tab-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.tab = btn.dataset.memberTab;
+      container.querySelectorAll('.member-tab-btn').forEach((b) => {
+        const active = b.dataset.memberTab === state.tab;
+        b.classList.toggle('bg-slate-900', active);
+        b.classList.toggle('text-white', active);
+        b.classList.toggle('bg-white', !active);
+        b.classList.toggle('border', !active);
+        b.classList.toggle('border-slate-300', !active);
+        b.classList.toggle('text-slate-700', !active);
+      });
+      allPanel.classList.toggle('hidden', state.tab !== 'all');
+      clearancePanel.classList.toggle('hidden', state.tab !== 'clearance');
+      if (state.tab === 'clearance') {
+        loadClearance();
+      }
+    });
+  });
+
+  container.querySelector('#clearance-filter-select').addEventListener('change', (e) => {
+    state.clearanceFilter = e.target.value;
+    loadClearance();
+  });
 
   await loadMembers();
 }

@@ -69,7 +69,7 @@ const NAV_ITEMS = [
   {
     route: '#/ai-bulk',
     label: 'AI Bulk Payments',
-    roles: ['owner', 'admin', 'treasurer', 'payment_recorder'],
+    roles: ['treasurer', 'payment_recorder'],
   },
   { route: '#/reports', label: 'Reports' },
   { route: '#/governance', label: 'Leadership & Admin' },
@@ -91,6 +91,21 @@ function renderShell(route, group) {
     if (item.roles) return Boolean(group && item.roles.includes(group.role));
     return true;
   });
+
+  const userName = authState.profile?.fullName || authState.user?.email || 'Administrator';
+  const userEmail = authState.user?.email || '';
+  const userRole = group?.role
+    ? group.role.replace(/_/g, ' ')
+    : authState.profile?.isPlatformAdmin
+      ? 'Platform Admin'
+      : 'Member';
+  const userGroup = group?.groupName || 'No active group';
+  const initials = userName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join('') || 'U';
 
   app.innerHTML = `
     <div class="min-h-screen bg-slate-50 lg:flex">
@@ -145,18 +160,83 @@ function renderShell(route, group) {
       </aside>
 
       <div class="flex-1 min-w-0">
-        <header class="sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white/95 backdrop-blur px-4 py-3 lg:hidden">
-          <div class="min-w-0">
+        <header class="sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white/95 backdrop-blur px-4 py-2.5 lg:px-8">
+          <div class="min-w-0 lg:hidden">
             <span class="text-sm font-bold text-teal-700">CDS Dues</span>
             ${group ? `<p class="truncate text-[11px] text-slate-500">${escapeHtml(group.groupName)}</p>` : ''}
           </div>
-          <div class="flex items-center gap-2">
-            <button type="button" data-install-app class="${deferredInstallPrompt ? '' : 'hidden'} rounded-lg bg-teal-700 px-2.5 py-1.5 text-xs font-semibold text-white">
+          <div class="hidden lg:block min-w-0">
+            ${group ? `<p class="text-xs font-medium text-slate-500 truncate">${escapeHtml(group.groupName)}</p>` : ''}
+          </div>
+
+          <div class="relative flex items-center gap-2 sm:gap-3">
+            <button type="button" data-install-app class="${deferredInstallPrompt ? '' : 'hidden'} rounded-lg bg-teal-700 px-2.5 py-1.5 text-xs font-semibold text-white lg:hidden">
               Install
             </button>
-            <button id="mobile-menu-btn" type="button" aria-expanded="false" aria-controls="mobile-nav" class="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700">
-              Menu
-            </button>
+
+            <!-- Desktop: Profile icon + details + Sign Out beside it -->
+            <div class="hidden lg:flex items-center gap-2.5">
+              <button
+                id="desktop-profile-btn"
+                type="button"
+                aria-expanded="false"
+                aria-controls="desktop-profile-popover"
+                class="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/80 px-2.5 py-1.5 text-left hover:bg-slate-100 transition"
+              >
+                <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-teal-700 text-xs font-bold text-white">${escapeHtml(initials)}</span>
+                <span class="max-w-[160px] leading-tight">
+                  <span class="block truncate text-xs font-semibold text-slate-900">${escapeHtml(userName)}</span>
+                  <span class="block truncate text-[10px] capitalize text-slate-500">${escapeHtml(userRole)}</span>
+                </span>
+              </button>
+              <button id="header-logout-btn" type="button" class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                Sign Out
+              </button>
+            </div>
+
+            <!-- Mobile: Profile icon (toggles user details + Sign Out) & Menu -->
+            <div class="flex items-center gap-2 lg:hidden">
+              <button
+                id="mobile-profile-btn"
+                type="button"
+                aria-label="Account profile"
+                aria-expanded="false"
+                aria-controls="mobile-profile-popover"
+                class="flex h-8 w-8 items-center justify-center rounded-full bg-teal-700 text-xs font-bold text-white ring-2 ring-teal-100"
+              >
+                ${escapeHtml(initials)}
+              </button>
+              <button id="mobile-menu-btn" type="button" aria-expanded="false" aria-controls="mobile-nav" class="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700">
+                Menu
+              </button>
+            </div>
+
+            <!-- Profile Popover (Desktop & Mobile) -->
+            <div
+              id="profile-popover"
+              class="hidden absolute right-0 top-full mt-2 w-72 rounded-xl border border-slate-200 bg-white p-4 shadow-lg z-50 space-y-3"
+            >
+              <div class="flex items-center gap-3 border-b border-slate-100 pb-3">
+                <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-teal-700 text-sm font-bold text-white">${escapeHtml(initials)}</span>
+                <div class="min-w-0">
+                  <p class="truncate text-sm font-bold text-slate-900">${escapeHtml(userName)}</p>
+                  ${userEmail ? `<p class="truncate text-xs text-slate-500">${escapeHtml(userEmail)}</p>` : ''}
+                </div>
+              </div>
+              <dl class="space-y-1.5 text-xs">
+                <div class="flex items-center justify-between gap-2">
+                  <dt class="text-slate-500">Role</dt>
+                  <dd class="font-semibold capitalize text-teal-800">${escapeHtml(userRole)}</dd>
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                  <dt class="text-slate-500">CDS Group</dt>
+                  <dd class="truncate font-medium text-slate-800">${escapeHtml(userGroup)}</dd>
+                </div>
+              </dl>
+              <button id="popover-logout-btn" type="button" class="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 lg:hidden">
+                Sign Out
+              </button>
+            </div>
           </div>
         </header>
 
@@ -236,7 +316,34 @@ function renderShell(route, group) {
     window.location.hash = '#/login';
   };
   app.querySelector('#logout-btn')?.addEventListener('click', handleLogout);
+  app.querySelector('#header-logout-btn')?.addEventListener('click', handleLogout);
+  app.querySelector('#popover-logout-btn')?.addEventListener('click', handleLogout);
   app.querySelector('#mobile-logout-btn')?.addEventListener('click', handleLogout);
+
+  const profilePopover = app.querySelector('#profile-popover');
+  const desktopProfileBtn = app.querySelector('#desktop-profile-btn');
+  const mobileProfileBtn = app.querySelector('#mobile-profile-btn');
+  const toggleProfilePopover = (e) => {
+    e.stopPropagation();
+    if (!profilePopover) return;
+    const isHidden = profilePopover.classList.toggle('hidden');
+    desktopProfileBtn?.setAttribute('aria-expanded', String(!isHidden));
+    mobileProfileBtn?.setAttribute('aria-expanded', String(!isHidden));
+  };
+  desktopProfileBtn?.addEventListener('click', toggleProfilePopover);
+  mobileProfileBtn?.addEventListener('click', toggleProfilePopover);
+  profilePopover?.addEventListener('click', (e) => e.stopPropagation());
+  document.addEventListener(
+    'click',
+    () => {
+      if (profilePopover && !profilePopover.classList.contains('hidden')) {
+        profilePopover.classList.add('hidden');
+        desktopProfileBtn?.setAttribute('aria-expanded', 'false');
+        mobileProfileBtn?.setAttribute('aria-expanded', 'false');
+      }
+    },
+    { once: false }
+  );
 
   const mobileBtn = app.querySelector('#mobile-menu-btn');
   const mobileNav = app.querySelector('#mobile-nav');
@@ -331,7 +438,7 @@ async function renderApp() {
       await renderGovernanceView(content, group);
       break;
     case '#/ai-bulk':
-      if (!['owner', 'admin', 'treasurer', 'payment_recorder'].includes(group.role)) {
+      if (!['treasurer', 'payment_recorder'].includes(group.role)) {
         window.location.hash = '#/dashboard';
         return;
       }

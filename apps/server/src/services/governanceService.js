@@ -1,4 +1,59 @@
 import { supabase } from '../config/supabase.js';
+import { fromKobo, toKobo } from '../utils/money.js';
+
+async function waiveExemptMonthlyObligations({ groupId, membershipId, startsOn, endsOn }) {
+  const startMonth = `${startsOn.slice(0, 7)}-01`;
+  const endMonth = endsOn ? `${endsOn.slice(0, 7)}-01` : null;
+
+  let query = supabase
+    .from('payment_obligations')
+    .select(
+      `
+        id,
+        billing_period,
+        amount_due,
+        amount_waived,
+        dues!inner (
+          id,
+          cds_group_id,
+          due_type
+        ),
+        payment_allocations (
+          amount_allocated
+        )
+      `
+    )
+    .eq('membership_id', membershipId)
+    .eq('dues.cds_group_id', groupId)
+    .eq('dues.due_type', 'monthly')
+    .gte('billing_period', startMonth);
+
+  if (endMonth) {
+    query = query.lte('billing_period', endMonth);
+  }
+
+  const { data: obligations, error: fetchError } = await query;
+  if (fetchError) throw fetchError;
+
+  for (const ob of obligations || []) {
+    const dueKobo = toKobo(ob.amount_due, 'Obligation amount');
+    const paidKobo = (ob.payment_allocations || []).reduce(
+      (sum, alloc) => sum + toKobo(alloc.amount_allocated ?? 0, 'Allocated amount'),
+      0n
+    );
+    const currentWaivedKobo = toKobo(ob.amount_waived ?? 0, 'Waived amount');
+    const targetWaivedKobo = dueKobo > paidKobo ? dueKobo - paidKobo : 0n;
+
+    if (targetWaivedKobo > currentWaivedKobo) {
+      const { error: updateError } = await supabase
+        .from('payment_obligations')
+        .update({ amount_waived: fromKobo(targetWaivedKobo) })
+        .eq('id', ob.id);
+
+      if (updateError) throw updateError;
+    }
+  }
+}
 
 export async function getLeadershipAssignments(groupId) {
   const { data, error } = await supabase
@@ -100,6 +155,15 @@ export async function assignLeadershipPosition({
       throw err;
     }
     throw insertError;
+  }
+
+  if (Boolean(monthlyDuesExempt)) {
+    await waiveExemptMonthlyObligations({
+      groupId,
+      membershipId,
+      startsOn,
+      endsOn,
+    });
   }
 
   const { error: auditError } = await supabase.from('audit_logs').insert({
@@ -230,7 +294,15 @@ export async function getGroupAdmins(groupId) {
   }));
 }
 
-export async function grantGroupAdminRole({ groupId, membershipId, role, actorId, actorRole }) {
+export async function grantGroupAdminRole({
+  groupId,
+  membershipId,
+  role,
+  email,
+  password,
+  actorId,
+  actorRole,
+}) {
   if (role === 'owner' && actorRole !== 'owner') {
     const err = new Error('Only a group owner can grant the owner role.');
     err.statusCode = 403;
@@ -239,7 +311,7 @@ export async function grantGroupAdminRole({ groupId, membershipId, role, actorId
 
   const { data: membership, error: membershipError } = await supabase
     .from('memberships')
-    .select('id, member_id, status')
+    .select('id, member_id, status, members!inner(full_name)')
     .eq('id', membershipId)
     .eq('cds_group_id', groupId)
     .maybeSingle();
@@ -252,7 +324,7 @@ export async function grantGroupAdminRole({ groupId, membershipId, role, actorId
     throw err;
   }
 
-  const { data: profile, error: profileError } = await supabase
+  const { data: existingProfile, error: profileError } = await supabase
     .from('profiles')
     .select('id')
     .eq('member_id', membership.member_id)
@@ -260,12 +332,59 @@ export async function grantGroupAdminRole({ groupId, membershipId, role, actorId
 
   if (profileError) throw profileError;
 
-  if (!profile) {
-    const err = new Error(
-      'This member does not have a linked administrator login account (profile) yet.'
-    );
-    err.statusCode = 400;
-    throw err;
+  let createdAuthUserId = null;
+  let normalizedEmail = null;
+
+  if (!existingProfile) {
+    normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    const rawPassword = typeof password === 'string' ? password : '';
+
+    if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      const err = new Error(
+        'This member does not have a login account yet. Please provide a valid email address and password.'
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+
+    if (rawPassword.length < 8) {
+      const err = new Error(
+        'Please provide a temporary password of at least 8 characters for the new login account.'
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const memberFullName = membership.members?.full_name?.trim() || 'CDS Administrator';
+
+    const { data: authData, error: authError } = await supabase.auth.admin.createUser({
+      email: normalizedEmail,
+      password: rawPassword,
+      email_confirm: true,
+      user_metadata: {
+        full_name: memberFullName,
+      },
+    });
+
+    if (authError) {
+      const err = new Error(`Login account creation failed: ${authError.message}`);
+      err.statusCode = 400;
+      throw err;
+    }
+
+    createdAuthUserId = authData.user.id;
+
+    const { error: insertProfileError } = await supabase.from('profiles').insert({
+      id: createdAuthUserId,
+      member_id: membership.member_id,
+      full_name: memberFullName,
+      is_platform_admin: false,
+    });
+
+    if (insertProfileError) {
+      await supabase.auth.admin.deleteUser(createdAuthUserId).catch(() => {});
+      throw insertProfileError;
+    }
   }
 
   const { data: created, error: insertError } = await supabase
@@ -278,7 +397,18 @@ export async function grantGroupAdminRole({ groupId, membershipId, role, actorId
     .select('id, membership_id, role, granted_at')
     .single();
 
-  if (insertError) throw insertError;
+  if (insertError) {
+    if (createdAuthUserId) {
+      await supabase.from('profiles').delete().eq('id', createdAuthUserId).catch(() => {});
+      await supabase.auth.admin.deleteUser(createdAuthUserId).catch(() => {});
+    }
+    if (insertError.code === '23505') {
+      const err = new Error(`This member already holds the "${role}" role.`);
+      err.statusCode = 409;
+      throw err;
+    }
+    throw insertError;
+  }
 
   const { error: auditError } = await supabase.from('audit_logs').insert({
     cds_group_id: groupId,
@@ -286,14 +416,23 @@ export async function grantGroupAdminRole({ groupId, membershipId, role, actorId
     action: 'admin_role_granted',
     entity_type: 'cds_group_admin',
     entity_id: created.id,
-    new_values: { membership_id: membershipId, role },
+    new_values: {
+      membership_id: membershipId,
+      role,
+      login_created: Boolean(createdAuthUserId),
+      email: normalizedEmail,
+    },
   });
 
   if (auditError) {
     console.error('Failed to log admin role grant:', auditError.message);
   }
 
-  return created;
+  return {
+    ...created,
+    loginCreated: Boolean(createdAuthUserId),
+    email: normalizedEmail,
+  };
 }
 
 export async function revokeGroupAdminRole({ groupId, adminId, actorId, actorRole }) {

@@ -1,5 +1,5 @@
 import { api } from '../api/client.js';
-import { escapeHtml, formatDate, formatNaira, statusBadge } from '../utils/format.js';
+import { escapeHtml, formatDate, formatNaira, formatNetDue, statusBadge } from '../utils/format.js';
 import { renderError, renderKpiCard, renderLoading } from '../components/ui.js';
 
 export async function renderReportsView(container, group) {
@@ -41,10 +41,9 @@ export async function renderReportsView(container, group) {
 
     overviewBox.innerHTML = `
       <div class="space-y-6">
-        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div class="grid gap-4 sm:grid-cols-3">
           ${renderKpiCard({ label: 'All-Time Due', value: formatNaira(dash.overallFinancials.totalAmountDue) })}
           ${renderKpiCard({ label: 'All-Time Collected', value: formatNaira(dash.overallFinancials.totalAmountCollected), accent: 'text-emerald-700' })}
-          ${renderKpiCard({ label: 'All-Time Waived', value: formatNaira(dash.overallFinancials.totalAmountWaived), accent: 'text-sky-700' })}
           ${renderKpiCard({ label: 'All-Time Outstanding', value: formatNaira(dash.overallFinancials.totalOutstanding), accent: Number(dash.overallFinancials.totalOutstanding) > 0 ? 'text-rose-700' : 'text-emerald-700' })}
         </div>
 
@@ -60,23 +59,21 @@ export async function renderReportsView(container, group) {
                   <th scope="col" class="px-4 py-3">Assigned</th>
                   <th scope="col" class="px-4 py-3">Total Due</th>
                   <th scope="col" class="px-4 py-3">Collected</th>
-                  <th scope="col" class="px-4 py-3">Waived</th>
                   <th scope="col" class="px-4 py-3">Outstanding</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-100 bg-white">
                 ${
                   customDues.length === 0
-                    ? '<tr><td colspan="6" class="px-4 py-4 text-center text-slate-500">No custom dues recorded.</td></tr>'
+                    ? '<tr><td colspan="5" class="px-4 py-4 text-center text-slate-500">No custom dues recorded.</td></tr>'
                     : customDues
                         .map(
                           (d) => `
                     <tr>
                       <td class="px-4 py-3 font-medium text-slate-900">${escapeHtml(d.dueName)}</td>
                       <td class="px-4 py-3">${d.assignedMembers}</td>
-                      <td class="px-4 py-3">${escapeHtml(formatNaira(d.totalAmountDue))}</td>
+                      <td class="px-4 py-3">${escapeHtml(formatNetDue(d.totalAmountDue, d.totalAmountWaived))}</td>
                       <td class="px-4 py-3 text-emerald-700">${escapeHtml(formatNaira(d.totalAmountPaid))}</td>
-                      <td class="px-4 py-3 text-sky-700">${escapeHtml(formatNaira(d.totalAmountWaived))}</td>
                       <td class="px-4 py-3 font-semibold">${escapeHtml(formatNaira(d.totalOutstanding))}</td>
                     </tr>
                   `
@@ -114,7 +111,6 @@ export async function renderReportsView(container, group) {
                   <th scope="col" class="px-3 py-2">Period</th>
                   <th scope="col" class="px-3 py-2">Due</th>
                   <th scope="col" class="px-3 py-2">Paid</th>
-                  <th scope="col" class="px-3 py-2">Waived</th>
                   <th scope="col" class="px-3 py-2">Outstanding</th>
                   <th scope="col" class="px-3 py-2">Status</th>
                 </tr>
@@ -126,9 +122,8 @@ export async function renderReportsView(container, group) {
                   <tr>
                     <td class="px-3 py-2 font-medium">${escapeHtml(o.dueName)}</td>
                     <td class="px-3 py-2">${escapeHtml(o.billingPeriod || formatDate(o.dueDate))}</td>
-                    <td class="px-3 py-2">${escapeHtml(formatNaira(o.amountDue))}</td>
+                    <td class="px-3 py-2">${escapeHtml(formatNetDue(o.amountDue, o.amountWaived))}</td>
                     <td class="px-3 py-2 text-emerald-700">${escapeHtml(formatNaira(o.amountPaid))}</td>
-                    <td class="px-3 py-2 text-sky-700">${escapeHtml(formatNaira(o.amountWaived))}</td>
                     <td class="px-3 py-2 font-semibold">${escapeHtml(formatNaira(o.outstandingBalance))}</td>
                     <td class="px-3 py-2">${statusBadge(o.status)}</td>
                   </tr>

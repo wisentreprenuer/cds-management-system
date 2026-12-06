@@ -1,8 +1,12 @@
 // memberQueryController.js
 
-import { getGroupMembers, getGroupMemberDetails } from '../services/memberQueryService.js';
+import {
+  getGroupMembers,
+  getGroupMemberDetails,
+  getClearanceMembers,
+} from '../services/memberQueryService.js';
 
-const allowedStatuses = ['active', 'inactive', 'completed', 'withdrawn', 'relocated'];
+const allowedStatuses = ['active', 'inactive', 'completed', 'withdrawn', 'relocated', 'cleared'];
 
 export async function getGroupMembersController(req, res, next) {
   try {
@@ -71,6 +75,29 @@ export async function getGroupMemberDetailsController(req, res, next) {
       status: 'success',
       message: 'Member details retrieved successfully.',
       data: member,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getClearanceMembersController(req, res, next) {
+  try {
+    const { groupId } = req.params;
+    const { filter = 'all' } = req.query;
+    const allowedFilters = ['all', 'upcoming', 'passed_out', 'cleared', 'not_cleared'];
+    if (!allowedFilters.includes(filter)) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Invalid clearance filter.',
+      });
+    }
+
+    const result = await getClearanceMembers({ groupId, filter });
+    return res.status(200).json({
+      status: 'success',
+      message: 'Clearance members retrieved successfully.',
+      data: result,
     });
   } catch (error) {
     next(error);
