@@ -77,6 +77,21 @@ export async function renderPlatformView(container) {
               <label for="own-end" class="block text-xs font-medium text-slate-600">Passing-Out Date</label>
               <input id="own-end" name="ownerServiceEndDate" type="date" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
             </div>
+            <div>
+              <label for="own-position" class="block text-xs font-medium text-slate-600">Leadership Position</label>
+              <input id="own-position" name="ownerPosition" list="own-position-list" value="President" placeholder="e.g. President" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
+              <datalist id="own-position-list">
+                <option value="President"></option>
+                <option value="Vice President"></option>
+                <option value="Secretary"></option>
+                <option value="Treasurer"></option>
+                <option value="PRO"></option>
+              </datalist>
+            </div>
+            <label class="inline-flex items-center gap-2 text-xs text-slate-700 pt-5 cursor-pointer">
+              <input type="checkbox" name="ownerMonthlyDuesExempt" checked class="accent-teal-700" />
+              <span>Exempt from monthly dues</span>
+            </label>
           </div>
         </fieldset>
 
@@ -226,6 +241,8 @@ export async function renderPlatformView(container) {
           callUpNumber: String(fd.get('ownerCallUpNumber') || '').trim(),
           joinedOn: String(fd.get('ownerJoinedOn') || ''),
           serviceEndDate: String(fd.get('ownerServiceEndDate') || ''),
+          position: String(fd.get('ownerPosition') || 'President').trim(),
+          monthlyDuesExempt: fd.get('ownerMonthlyDuesExempt') === 'on',
         }
       : undefined;
 

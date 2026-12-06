@@ -59,6 +59,15 @@ export async function createPlatformGroupController(req, res, next) {
           message: 'Leader password must be at least 6 characters.',
         });
       }
+      if (
+        owner.position !== undefined &&
+        (typeof owner.position !== 'string' || !owner.position.trim())
+      ) {
+        return res.status(400).json({
+          status: 'error',
+          message: 'Leader position must be a non-empty string.',
+        });
+      }
     }
 
     const group = await onboardCdsGroup({

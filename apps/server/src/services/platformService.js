@@ -221,11 +221,47 @@ export async function onboardCdsGroup({
 
     if (adminRoleError) throw adminRoleError;
 
+    const leaderPosition = (owner.position || 'President').trim();
+    const isExempt = owner.monthlyDuesExempt !== false;
+
+    const { error: leadershipError } = await supabase.from('leadership_assignments').insert({
+      cds_group_id: group.id,
+      membership_id: membershipRow.id,
+      position: leaderPosition,
+      monthly_dues_exempt: isExempt,
+      starts_on: owner.joinedOn,
+      ends_on: null,
+      assigned_by: actorId,
+    });
+
+    if (leadershipError) throw leadershipError;
+
+    if (isExempt) {
+      const { data: leaderObligations, error: obFetchErr } = await supabase
+        .from('payment_obligations')
+        .select('id, amount_due')
+        .eq('membership_id', membershipRow.id)
+        .eq('due_id', monthlyDue.id);
+
+      if (obFetchErr) throw obFetchErr;
+
+      for (const ob of leaderObligations || []) {
+        const { error: waiveErr } = await supabase
+          .from('payment_obligations')
+          .update({ amount_waived: ob.amount_due })
+          .eq('id', ob.id);
+
+        if (waiveErr) throw waiveErr;
+      }
+    }
+
     onboardedOwner = {
       userId: authData.user.id,
       email: normalizedEmail,
       stateCode: owner.stateCode.trim().toUpperCase(),
       fullName: owner.fullName.trim(),
+      position: leaderPosition,
+      monthlyDuesExempt: isExempt,
       role: 'owner',
     };
   }
