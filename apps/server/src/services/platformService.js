@@ -78,10 +78,27 @@ export async function onboardCdsGroup({
     throw err;
   }
 
+  const normalizedName = name.trim();
+  const { data: existingGroups, error: existingError } = await supabase
+    .from('cds_groups')
+    .select('id, name')
+    .eq('lga_id', lgaId);
+
+  if (existingError) throw existingError;
+
+  const duplicate = (existingGroups || []).find(
+    (g) => g.name.trim().toLowerCase() === normalizedName.toLowerCase()
+  );
+  if (duplicate) {
+    const err = new Error('A CDS group with this name already exists in the selected LGA.');
+    err.statusCode = 409;
+    throw err;
+  }
+
   const { data: group, error: groupError } = await supabase
     .from('cds_groups')
     .insert({
-      name: name.trim(),
+      name: normalizedName,
       description: description?.trim() || null,
       lga_id: lgaId,
     })

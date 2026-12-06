@@ -93,6 +93,23 @@ export async function renderPlatformView(container) {
   const lgaSelect = container.querySelector('#plat-lga');
   const form = container.querySelector('#onboard-group-form');
   const listBox = container.querySelector('#platform-groups-list');
+  const ownerEmailInput = container.querySelector('#own-email');
+  const ownerRequiredInputs = [
+    '#own-pass',
+    '#own-name',
+    '#own-phone',
+    '#own-code',
+    '#own-callup',
+    '#own-joined',
+    '#own-end',
+  ].map((sel) => container.querySelector(sel));
+
+  ownerEmailInput?.addEventListener('input', () => {
+    const hasEmail = Boolean(ownerEmailInput.value.trim());
+    ownerRequiredInputs.forEach((inp) => {
+      if (inp) inp.required = hasEmail;
+    });
+  });
 
   async function loadStates() {
     try {
