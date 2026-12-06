@@ -9,7 +9,7 @@ import {
 } from '../components/ui.js';
 
 export async function renderMonthlyDuesView(container, group) {
-  const canConfigure = ['owner', 'admin', 'president', 'vice_president'].includes(group.role);
+  const canConfigure = ['admin', 'president', 'vice_president'].includes(group.role);
   const state = {
     month: new Date().toISOString().slice(0, 7),
     status: '',

@@ -3,7 +3,7 @@ import { escapeHtml, formatDate, formatNaira, statusBadge } from '../utils/forma
 import { renderEmpty, renderError, renderLoading, showToast } from '../components/ui.js';
 
 export async function renderMembersView(container, group) {
-  const canEdit = ['owner', 'admin', 'president', 'vice_president', 'secretary'].includes(
+  const canEdit = ['admin', 'president', 'vice_president', 'secretary'].includes(
     group.role
   );
   const canClear = group.role === 'treasurer';
@@ -46,10 +46,6 @@ export async function renderMembersView(container, group) {
             <div>
               <label for="reg-callup" class="block text-sm font-medium text-slate-700">Call-up Number *</label>
               <input id="reg-callup" name="callUpNumber" required autocorrect="off" autocapitalize="characters" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-            </div>
-            <div>
-              <label for="reg-regno" class="block text-sm font-medium text-slate-700">NYSC Registration No.</label>
-              <input id="reg-regno" name="registrationNumber" autocorrect="off" autocapitalize="characters" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
             </div>
             <div>
               <label for="reg-fullname" class="block text-sm font-medium text-slate-700">Full Name *</label>
@@ -149,7 +145,6 @@ export async function renderMembersView(container, group) {
         await api.registerMember(group.groupId, {
           stateCode: fd.get('stateCode'),
           callUpNumber: fd.get('callUpNumber'),
-          registrationNumber: fd.get('registrationNumber') || undefined,
           fullName: fd.get('fullName'),
           phoneNumber: fd.get('phoneNumber'),
           joinedOn: fd.get('joinedOn'),
@@ -337,11 +332,20 @@ export async function renderMembersView(container, group) {
                       </td>
                       <td class="px-4 py-3 whitespace-nowrap flex items-center gap-2">
                         <a href="#/members/${escapeHtml(m.id)}" class="rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-800 hover:bg-teal-100">View</a>
-                        ${
-                          canClear && !m.isCleared
-                            ? `<button type="button" data-clear-id="${escapeHtml(m.id)}" ${Number(m.outstandingBalance) > 0 ? 'disabled title="Must settle outstanding dues first"' : ''} class="clear-member-row-btn rounded-lg bg-teal-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-40 disabled:cursor-not-allowed">Clear</button>`
-                            : ''
-                        }
+                        ${(() => {
+                          if (!canClear || m.isCleared) return '';
+                          const currentMonth = new Date().toISOString().slice(0, 7);
+                          const passOutMonth = m.serviceEndDate
+                            ? String(m.serviceEndDate).slice(0, 7)
+                            : '';
+                          const reachedMonth = Boolean(passOutMonth) && currentMonth >= passOutMonth;
+                          const reason = !reachedMonth
+                            ? 'Cannot clear before passing-out month'
+                            : Number(m.outstandingBalance) > 0
+                              ? 'Must settle outstanding dues first'
+                              : '';
+                          return `<button type="button" data-clear-id="${escapeHtml(m.id)}" ${reason ? `disabled title="${escapeHtml(reason)}"` : ''} class="clear-member-row-btn rounded-lg bg-teal-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-40 disabled:cursor-not-allowed">Clear</button>`;
+                        })()}
                       </td>
                     </tr>
                   `

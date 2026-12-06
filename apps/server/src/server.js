@@ -90,7 +90,7 @@ app.get('/api/auth/me', authenticateUser, (req, res) => {
 app.get(
   '/api/groups/:groupId/admin-test',
   authenticateUser,
-  authorizeGroupRole('owner', 'admin'),
+  authorizeGroupRole('president', 'admin'),
   (req, res) => {
     res.json({
       status: 'success',

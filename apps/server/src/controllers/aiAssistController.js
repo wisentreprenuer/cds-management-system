@@ -1,7 +1,8 @@
 import {
   parseBulkPayments,
   executeApprovedBulkPayments,
-} from '../services/aiBulkPaymentService.js';
+  runAiAssistTask,
+} from '../services/aiAssistService.js';
 
 export async function aiParseBulkPaymentController(req, res, next) {
   try {
@@ -60,6 +61,46 @@ export async function aiExecuteBulkPaymentController(req, res, next) {
     return res.status(200).json({
       status: 'success',
       message: `Bulk payment execution completed (${result.succeededCount} succeeded, ${result.failedCount} failed).`,
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function aiAssistRunController(req, res, next) {
+  try {
+    const { groupId } = req.params;
+    const { text, paymentMethod = 'bank_transfer' } = req.body;
+
+    if (typeof text !== 'string' || !text.trim()) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Prompt text is required.',
+      });
+    }
+
+    if (text.length > 8000) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Prompt text cannot exceed 8000 characters.',
+      });
+    }
+
+    const result = await runAiAssistTask({
+      groupId,
+      role: req.groupAdmin?.role,
+      actorId: req.user.id,
+      text: text.trim(),
+      paymentMethod,
+    });
+
+    const actionNoun =
+      result.intent === 'register_members' ? 'member registration(s)' : 'payment(s)';
+
+    return res.status(200).json({
+      status: 'success',
+      message: `AI Assist completed ${result.summary.executedCount} ${actionNoun} (${result.summary.skippedCount} skipped, ${result.summary.failedCount} failed).`,
       data: result,
     });
   } catch (error) {

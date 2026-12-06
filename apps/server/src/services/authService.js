@@ -97,7 +97,7 @@ export async function getAuthenticatedAdminContext(user) {
         lgaName: g.lgas?.name ?? null,
         stateName: g.lgas?.states?.name ?? null,
         membershipId: null,
-        role: 'owner',
+        role: 'president',
         isPlatformAdmin: true,
         grantedAt: null,
       })),

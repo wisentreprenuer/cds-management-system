@@ -17,7 +17,7 @@ export function authorizeGroupRole(...allowedRoles) {
       }
 
       if (profile?.is_platform_admin) {
-        req.groupAdmin = { role: 'owner', isPlatformAdmin: true };
+        req.groupAdmin = { role: 'president', isPlatformAdmin: true };
         return next();
       }
 

@@ -18,7 +18,6 @@ export async function registerMemberController(req, res, next) {
     const {
       stateCode,
       callUpNumber,
-      registrationNumber,
       fullName,
       phoneNumber,
       joinedOn,
@@ -53,7 +52,6 @@ export async function registerMemberController(req, res, next) {
     const result = await registerMember({
       stateCode,
       callUpNumber,
-      registrationNumber,
       fullName,
       phoneNumber,
       groupId,
@@ -115,12 +113,33 @@ export async function markMemberRelocatedController(req, res, next) {
 export async function updateMemberController(req, res, next) {
   try {
     const { groupId, membershipId } = req.params;
-    const { fullName, phoneNumber, serviceEndDate } = req.body;
+    const { stateCode, callUpNumber, fullName, phoneNumber, joinedOn, serviceEndDate } = req.body;
+
+    if (stateCode !== undefined && (typeof stateCode !== 'string' || !stateCode.trim())) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'State code must be a non-empty string.',
+      });
+    }
+
+    if (callUpNumber !== undefined && (typeof callUpNumber !== 'string' || !callUpNumber.trim())) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Call-up number must be a non-empty string.',
+      });
+    }
 
     if (fullName !== undefined && (typeof fullName !== 'string' || !fullName.trim())) {
       return res.status(400).json({
         status: 'error',
         message: 'Full name must be a non-empty string.',
+      });
+    }
+
+    if (joinedOn !== undefined && !isValidIsoDate(joinedOn)) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'joinedOn must be a valid date in YYYY-MM-DD format.',
       });
     }
 
@@ -135,7 +154,14 @@ export async function updateMemberController(req, res, next) {
       });
     }
 
-    if (fullName === undefined && phoneNumber === undefined && serviceEndDate === undefined) {
+    if (
+      stateCode === undefined &&
+      callUpNumber === undefined &&
+      fullName === undefined &&
+      phoneNumber === undefined &&
+      joinedOn === undefined &&
+      serviceEndDate === undefined
+    ) {
       return res.status(400).json({
         status: 'error',
         message: 'Provide at least one field to update.',
@@ -145,8 +171,11 @@ export async function updateMemberController(req, res, next) {
     const result = await updateMemberDetails({
       groupId,
       membershipId,
+      stateCode,
+      callUpNumber,
       fullName,
       phoneNumber,
+      joinedOn,
       serviceEndDate,
       actorId: req.user.id,
     });

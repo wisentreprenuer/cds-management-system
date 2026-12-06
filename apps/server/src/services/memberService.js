@@ -47,7 +47,6 @@ async function ensureMonthlyRateCoversJoinedDate(groupId, joinedOn) {
 export async function registerMember({
   stateCode,
   callUpNumber,
-  registrationNumber,
   fullName,
   phoneNumber,
   groupId,
@@ -59,7 +58,7 @@ export async function registerMember({
   const { data, error } = await supabase.rpc('register_cds_member', {
     p_state_code: stateCode,
     p_call_up_number: callUpNumber,
-    p_registration_number: registrationNumber || null,
+    p_registration_number: null,
     p_full_name: fullName,
     p_phone_number: phoneNumber,
     p_group_id: groupId,
@@ -110,8 +109,11 @@ export async function relocateMember({ groupId, membershipId, relocationDate, ac
 export async function updateMemberDetails({
   groupId,
   membershipId,
+  stateCode,
+  callUpNumber,
   fullName,
   phoneNumber,
+  joinedOn,
   serviceEndDate,
   actorId,
 }) {
@@ -126,6 +128,8 @@ export async function updateMemberDetails({
         service_end_date,
         members!inner (
           id,
+          state_code,
+          call_up_number,
           full_name,
           phone_number
         )
@@ -143,15 +147,27 @@ export async function updateMemberDetails({
     throw error;
   }
 
-  if (serviceEndDate !== undefined && serviceEndDate !== null) {
-    if (serviceEndDate < membership.joined_on) {
-      const error = new Error('Passing-out date cannot precede the joining date.');
-      error.statusCode = 400;
-      throw error;
-    }
+  const effectiveJoinedOn = joinedOn !== undefined ? joinedOn : membership.joined_on;
+  const effectiveServiceEndDate =
+    serviceEndDate !== undefined ? serviceEndDate : membership.service_end_date;
+
+  if (effectiveServiceEndDate && effectiveJoinedOn && effectiveServiceEndDate < effectiveJoinedOn) {
+    const error = new Error('Passing-out date cannot precede the joining date.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  if (joinedOn !== undefined) {
+    await ensureMonthlyRateCoversJoinedDate(groupId, joinedOn);
   }
 
   const memberUpdates = {};
+  if (typeof stateCode === 'string' && stateCode.trim()) {
+    memberUpdates.state_code = stateCode.trim().toUpperCase();
+  }
+  if (typeof callUpNumber === 'string' && callUpNumber.trim()) {
+    memberUpdates.call_up_number = callUpNumber.trim().toUpperCase();
+  }
   if (typeof fullName === 'string' && fullName.trim()) {
     memberUpdates.full_name = fullName.trim();
   }
@@ -171,8 +187,14 @@ export async function updateMemberDetails({
   }
 
   const membershipUpdates = {};
+  if (joinedOn !== undefined) {
+    membershipUpdates.joined_on = joinedOn;
+  }
   if (serviceEndDate !== undefined) {
     membershipUpdates.service_end_date = serviceEndDate;
+  }
+
+  if (Object.keys(membershipUpdates).length > 0) {
     membershipUpdates.updated_at = new Date().toISOString();
 
     const { error: updateMembershipError } = await supabase
@@ -190,16 +212,23 @@ export async function updateMemberDetails({
     entity_type: 'membership',
     entity_id: membershipId,
     old_values: {
+      state_code: membership.members.state_code,
+      call_up_number: membership.members.call_up_number,
       full_name: membership.members.full_name,
       phone_number: membership.members.phone_number,
+      joined_on: membership.joined_on,
       service_end_date: membership.service_end_date,
     },
     new_values: {
+      state_code: memberUpdates.state_code ?? membership.members.state_code,
+      call_up_number: memberUpdates.call_up_number ?? membership.members.call_up_number,
       full_name: memberUpdates.full_name ?? membership.members.full_name,
       phone_number:
         'phone_number' in memberUpdates
           ? memberUpdates.phone_number
           : membership.members.phone_number,
+      joined_on:
+        'joined_on' in membershipUpdates ? membershipUpdates.joined_on : membership.joined_on,
       service_end_date:
         'service_end_date' in membershipUpdates
           ? membershipUpdates.service_end_date
@@ -244,6 +273,20 @@ export async function clearMember({ groupId, membershipId, actorId }) {
 
   if (!['active', 'completed'].includes(membership.status)) {
     const err = new Error(`Cannot clear a member with status "${membership.status}".`);
+    err.statusCode = 400;
+    throw err;
+  }
+
+  if (!membership.service_end_date) {
+    const err = new Error('Cannot clear member: passing-out date is not set.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const currentMonth = new Date().toISOString().slice(0, 7);
+  const passOutMonth = String(membership.service_end_date).slice(0, 7);
+  if (currentMonth < passOutMonth) {
+    const err = new Error(`Cannot clear member before their passing-out month (${passOutMonth}).`);
     err.statusCode = 400;
     throw err;
   }

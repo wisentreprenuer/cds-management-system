@@ -3,9 +3,8 @@ import { escapeHtml, formatDate, statusBadge } from '../utils/format.js';
 import { renderEmpty, renderError, renderLoading, showToast } from '../components/ui.js';
 
 export async function renderGovernanceView(container, group) {
-  const canManage = ['owner', 'admin', 'president', 'vice_president'].includes(group.role);
+  const canManage = ['admin', 'president', 'vice_president'].includes(group.role);
   const canViewAudit = [
-    'owner',
     'admin',
     'president',
     'vice_president',
@@ -18,60 +17,33 @@ export async function renderGovernanceView(container, group) {
     <div class="space-y-8">
       <div>
         <h2 class="text-xl font-bold text-slate-900">Leadership & Administration</h2>
-        <p class="text-sm text-slate-600">Manage data-driven executive positions, administrative succession, and audit trails.</p>
+        <p class="text-sm text-slate-600">Assign and transfer leadership positions with their system roles, manage dues exemptions, and review audit trails.</p>
       </div>
 
       <section class="space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-4">
-          <h3 class="text-lg font-semibold text-slate-900">Leadership Assignments</h3>
+          <h3 class="text-lg font-semibold text-slate-900">Leadership & Administrative Roles</h3>
         </div>
         ${
           canManage
             ? `
-          <form id="assign-leadership-form" class="rounded-xl border border-slate-200 bg-white p-5 shadow-xs grid gap-4 sm:grid-cols-2 lg:grid-cols-5 items-end">
-            <div>
-              <label for="lead-member" class="block text-xs font-medium text-slate-600">Active Member *</label>
-              <select id="lead-member" name="membershipId" required class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
-                <option value="">Loading members...</option>
-              </select>
-            </div>
-            <div>
-              <label for="lead-position" class="block text-xs font-medium text-slate-600">Position *</label>
-              <input id="lead-position" name="position" list="leadership-positions-list" required placeholder="e.g. President" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-              <datalist id="leadership-positions-list"></datalist>
-            </div>
-            <div>
-              <label for="lead-start" class="block text-xs font-medium text-slate-600">Start Date *</label>
-              <input id="lead-start" name="startsOn" type="date" required class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-            </div>
-            <label class="inline-flex items-center gap-2 text-xs text-slate-700 pb-2.5 cursor-pointer">
-              <input type="checkbox" name="monthlyDuesExempt" checked class="accent-teal-700" />
-              <span>Exempt from monthly dues</span>
-            </label>
-            <button type="submit" class="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800">Assign Position</button>
-          </form>
-        `
-            : ''
-        }
-        <div id="leadership-list-box">${renderLoading('Loading leadership assignments...')}</div>
-      </section>
-
-      <section class="space-y-4">
-        <h3 class="text-lg font-semibold text-slate-900">Administrative Roles & Succession</h3>
-        ${
-          canManage
-            ? `
-          <form id="grant-admin-form" class="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
+          <form id="assign-leadership-form" class="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
             <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 items-end">
               <div>
-                <label for="admin-member" class="block text-xs font-medium text-slate-600">Active Member *</label>
-                <select id="admin-member" name="membershipId" required class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+                <label for="lead-member" class="block text-xs font-medium text-slate-600">Active Member *</label>
+                <select id="lead-member" name="membershipId" required class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
                   <option value="">Loading members...</option>
                 </select>
               </div>
               <div>
-                <label for="admin-role" class="block text-xs font-medium text-slate-600">Role *</label>
-                <select id="admin-role" name="role" required class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+                <label for="lead-position" class="block text-xs font-medium text-slate-600">Position *</label>
+                <input id="lead-position" name="position" list="leadership-positions-list" required placeholder="e.g. President" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                <datalist id="leadership-positions-list"></datalist>
+              </div>
+              <div>
+                <label for="lead-role" class="block text-xs font-medium text-slate-600">System Role</label>
+                <select id="lead-role" name="role" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+                  <option value="">None (position only)</option>
                   <option value="president">president</option>
                   <option value="vice_president">vice_president</option>
                   <option value="secretary">secretary</option>
@@ -79,27 +51,33 @@ export async function renderGovernanceView(container, group) {
                   <option value="payment_recorder">payment_recorder</option>
                   <option value="admin">admin</option>
                   <option value="viewer">viewer</option>
-                  ${group.role === 'owner' ? '<option value="owner">owner</option>' : ''}
                 </select>
               </div>
               <div>
-                <label for="admin-email" class="block text-xs font-medium text-slate-600">Login Email (if no account yet)</label>
-                <input id="admin-email" name="email" type="email" placeholder="member@example.com" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-              </div>
-              <div>
-                <label for="admin-password" class="block text-xs font-medium text-slate-600">Temporary Password (min 8 chars)</label>
-                <input id="admin-password" name="password" type="password" minlength="8" placeholder="••••••••" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                <label for="lead-start" class="block text-xs font-medium text-slate-600">Start Date *</label>
+                <input id="lead-start" name="startsOn" type="date" required class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
               </div>
             </div>
-            <div class="flex flex-wrap items-center justify-between gap-3">
-              <p class="text-xs text-slate-500">If this member does not have a login account yet, enter their email and a temporary password so they can sign in immediately with their new role. Leave blank if they already have an account.</p>
-              <button type="submit" class="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-900">Grant Role</button>
+
+            <div class="grid gap-4 sm:grid-cols-2 items-end">
+              <div>
+                <label for="lead-email" class="block text-xs font-medium text-slate-600">Invite Email (if granting role without an account)</label>
+                <input id="lead-email" name="email" type="email" placeholder="member@example.com" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                <p class="mt-1 text-[11px] text-slate-500">An invite link will be emailed so they can set their own password.</p>
+              </div>
+              <div class="flex flex-wrap items-center justify-between gap-3 pb-1">
+                <label class="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                  <input type="checkbox" name="monthlyDuesExempt" checked class="accent-teal-700" />
+                  <span>Exempt from monthly dues</span>
+                </label>
+                <button type="submit" class="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800">Assign Position</button>
+              </div>
             </div>
           </form>
         `
             : ''
         }
-        <div id="admins-list-box">${renderLoading('Loading group administrators...')}</div>
+        <div id="leadership-list-box">${renderLoading('Loading leadership and roles...')}</div>
       </section>
 
       ${
@@ -116,33 +94,35 @@ export async function renderGovernanceView(container, group) {
   `;
 
   const leadershipBox = container.querySelector('#leadership-list-box');
-  const adminsBox = container.querySelector('#admins-list-box');
   const auditBox = container.querySelector('#audit-logs-box');
+  let activeGroupMembers = [];
 
   async function populateActiveMemberSelects() {
     if (!canManage) return;
     try {
       const res = await api.getMembers(group.groupId, { status: 'active', limit: 100 });
-      const options = (res.data.members || [])
+      activeGroupMembers = res.data.members || [];
+      const options = activeGroupMembers
         .map(
           (m) =>
             `<option value="${escapeHtml(m.id)}">${escapeHtml(m.members.state_code)} — ${escapeHtml(m.members.full_name)}</option>`
         )
         .join('');
-      const html = `<option value="">Select active member</option>${options}`;
       const leadSel = container.querySelector('#lead-member');
-      const adminSel = container.querySelector('#admin-member');
-      if (leadSel) leadSel.innerHTML = html;
-      if (adminSel) adminSel.innerHTML = html;
+      if (leadSel) leadSel.innerHTML = `<option value="">Select active member</option>${options}`;
     } catch {
       // Handled gracefully
     }
   }
 
-  async function loadLeadership() {
+  async function loadLeadershipAndRoles() {
     try {
-      const res = await api.getLeadership(group.groupId);
-      const { positions, assignments } = res.data;
+      const [leadRes, adminRes] = await Promise.all([
+        api.getLeadership(group.groupId),
+        api.getAdmins(group.groupId),
+      ]);
+      const { positions, assignments } = leadRes.data;
+      const admins = adminRes.data || [];
 
       const datalist = container.querySelector('#leadership-positions-list');
       if (datalist) {
@@ -153,41 +133,105 @@ export async function renderGovernanceView(container, group) {
           .join('');
       }
 
-      if (!assignments.length) {
-        leadershipBox.innerHTML = renderEmpty('No leadership assignments recorded yet.');
+      const activeAssignments = (assignments || []).filter((a) => a.isActive);
+      const activeAdmins = admins.filter((a) => a.isActive);
+
+      const adminsByMembership = new Map();
+      for (const admin of activeAdmins) {
+        if (!adminsByMembership.has(admin.membershipId)) {
+          adminsByMembership.set(admin.membershipId, []);
+        }
+        adminsByMembership.get(admin.membershipId).push(admin);
+      }
+
+      const coveredMemberships = new Set(activeAssignments.map((a) => a.membershipId));
+      const roleOnlyRows = activeAdmins
+        .filter((a) => !coveredMemberships.has(a.membershipId))
+        .map((a) => ({
+          kind: 'role_only',
+          adminId: a.id,
+          membershipId: a.membershipId,
+          position: '—',
+          roles: [a],
+          stateCode: a.stateCode,
+          fullName: a.fullName,
+          membershipStatus: a.membershipStatus || 'active',
+          monthlyDuesExempt: null,
+          startsOn: a.grantedAt,
+        }));
+
+      const unifiedRows = [
+        ...activeAssignments.map((a) => ({
+          kind: 'assignment',
+          assignment: a,
+          membershipId: a.membershipId,
+          position: a.position,
+          roles: adminsByMembership.get(a.membershipId) || [],
+          stateCode: a.stateCode,
+          fullName: a.fullName,
+          membershipStatus: a.membershipStatus || 'active',
+          monthlyDuesExempt: a.monthlyDuesExempt,
+          startsOn: a.startsOn,
+        })),
+        ...roleOnlyRows,
+      ];
+
+      if (!unifiedRows.length) {
+        leadershipBox.innerHTML = renderEmpty('No active leadership positions or administrative roles.');
         return;
       }
 
       leadershipBox.innerHTML = `
         <div class="rounded-xl border border-slate-200 bg-white shadow-xs">
-          <div tabindex="0" role="region" aria-label="Leadership assignments" class="table-wrapper">
+          <div tabindex="0" role="region" aria-label="Leadership and administrative roles" class="table-wrapper">
             <table class="min-w-full divide-y divide-slate-200 text-left text-sm">
               <thead class="bg-slate-50 text-xs font-semibold uppercase text-slate-600">
                 <tr>
-                  <th scope="col" class="px-4 py-3">Position</th>
+                  <th scope="col" class="px-4 py-3">Position &amp; Role</th>
                   <th scope="col" class="px-4 py-3">Member</th>
                   <th scope="col" class="px-4 py-3">Dues Exempt</th>
-                  <th scope="col" class="px-4 py-3">Start</th>
-                  <th scope="col" class="px-4 py-3">End</th>
+                  <th scope="col" class="px-4 py-3">Since</th>
                   <th scope="col" class="px-4 py-3">Status</th>
                   <th scope="col" class="px-4 py-3">Action</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-100 bg-white">
-                ${assignments
+                ${unifiedRows
                   .map(
-                    (a) => `
+                    (row) => `
                   <tr>
-                    <td class="px-4 py-3 font-semibold text-slate-900">${escapeHtml(a.position)}</td>
-                    <td class="px-4 py-3 whitespace-nowrap"><span class="font-semibold text-slate-900">${escapeHtml(a.stateCode)}</span><br><span class="text-xs text-slate-500">${escapeHtml(a.fullName || '—')}</span></td>
-                    <td class="px-4 py-3">${a.monthlyDuesExempt ? 'Yes' : 'No'}</td>
-                    <td class="px-4 py-3 text-slate-600">${escapeHtml(formatDate(a.startsOn))}</td>
-                    <td class="px-4 py-3 text-slate-600">${escapeHtml(formatDate(a.endsOn))}</td>
-                    <td class="px-4 py-3">${statusBadge(a.isActive ? 'active' : 'completed')}</td>
                     <td class="px-4 py-3">
+                      <span class="font-semibold text-slate-900">${escapeHtml(row.position)}</span>
+                      <div class="mt-1 flex flex-wrap gap-1.5">
+                        ${
+                          row.roles.length
+                            ? row.roles
+                                .map(
+                                  (r) =>
+                                    `<span class="inline-flex items-center gap-1 rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-800">${escapeHtml(r.role)}${
+                                      canManage
+                                        ? `<button type="button" data-admin-id="${escapeHtml(r.id)}" aria-label="Revoke ${escapeHtml(r.role)} role" title="Revoke role" class="revoke-admin-btn ml-0.5 text-rose-700 hover:text-rose-900">&times;</button>`
+                                        : ''
+                                    }</span>`
+                                )
+                                .join('')
+                            : '<span class="text-xs text-slate-500">No system role</span>'
+                        }
+                      </div>
+                    </td>
+                    <td class="px-4 py-3 whitespace-nowrap"><span class="font-semibold text-slate-900">${escapeHtml(row.stateCode)}</span><br><span class="text-xs text-slate-500">${escapeHtml(row.fullName || '—')}</span></td>
+                    <td class="px-4 py-3">${row.monthlyDuesExempt === null ? '—' : row.monthlyDuesExempt ? 'Yes' : 'No'}</td>
+                    <td class="px-4 py-3 text-slate-600">${escapeHtml(formatDate(row.startsOn))}</td>
+                    <td class="px-4 py-3">${statusBadge(row.membershipStatus)}</td>
+                    <td class="px-4 py-3 whitespace-nowrap">
                       ${
-                        canManage && a.isActive
-                          ? `<button type="button" data-lead-id="${escapeHtml(a.id)}" class="end-lead-btn text-xs font-semibold text-amber-700 hover:text-amber-800">End Tenure</button>`
+                        canManage && row.kind === 'assignment'
+                          ? `
+                        <div class="flex items-center gap-3">
+                          <button type="button" data-lead-id="${escapeHtml(row.assignment.id)}" class="transfer-lead-btn text-xs font-semibold text-teal-700 hover:text-teal-800">Transfer</button>
+                          <button type="button" data-lead-id="${escapeHtml(row.assignment.id)}" class="end-lead-btn text-xs font-semibold text-amber-700 hover:text-amber-800">End Tenure</button>
+                        </div>
+                      `
                           : '<span class="text-xs text-slate-400">—</span>'
                       }
                     </td>
@@ -200,6 +244,13 @@ export async function renderGovernanceView(container, group) {
           </div>
         </div>
       `;
+
+      leadershipBox.querySelectorAll('.transfer-lead-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const assignment = activeAssignments.find((a) => a.id === btn.dataset.leadId);
+          if (assignment) openTransferDialog(assignment);
+        });
+      });
 
       leadershipBox.querySelectorAll('.end-lead-btn').forEach((btn) => {
         btn.addEventListener('click', async () => {
@@ -207,8 +258,21 @@ export async function renderGovernanceView(container, group) {
           try {
             await api.endLeadership(group.groupId, btn.dataset.leadId, today);
             showToast('Leadership tenure ended.');
-            await loadLeadership();
-            await loadAuditLogs();
+            auditPage = 1;
+            await Promise.all([loadLeadershipAndRoles(), loadAuditLogs()]);
+          } catch (error) {
+            showToast(error.message, 'error');
+          }
+        });
+      });
+
+      leadershipBox.querySelectorAll('.revoke-admin-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          try {
+            await api.revokeAdmin(group.groupId, btn.dataset.adminId);
+            showToast('Administrative role revoked.');
+            auditPage = 1;
+            await Promise.all([loadLeadershipAndRoles(), loadAuditLogs()]);
           } catch (error) {
             showToast(error.message, 'error');
           }
@@ -216,73 +280,6 @@ export async function renderGovernanceView(container, group) {
       });
     } catch (error) {
       leadershipBox.innerHTML = renderError(error.message);
-    }
-  }
-
-  async function loadAdmins() {
-    try {
-      const res = await api.getAdmins(group.groupId);
-      const admins = res.data || [];
-      if (!admins.length) {
-        adminsBox.innerHTML = renderEmpty('No administrators found.');
-        return;
-      }
-
-      adminsBox.innerHTML = `
-        <div class="rounded-xl border border-slate-200 bg-white shadow-xs">
-          <div tabindex="0" role="region" aria-label="Administrative roles" class="table-wrapper">
-            <table class="min-w-full divide-y divide-slate-200 text-left text-sm">
-              <thead class="bg-slate-50 text-xs font-semibold uppercase text-slate-600">
-                <tr>
-                  <th scope="col" class="px-4 py-3">Member</th>
-                  <th scope="col" class="px-4 py-3">Role</th>
-                  <th scope="col" class="px-4 py-3">Granted</th>
-                  <th scope="col" class="px-4 py-3">Revoked</th>
-                  <th scope="col" class="px-4 py-3">Status</th>
-                  <th scope="col" class="px-4 py-3">Action</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-slate-100 bg-white">
-                ${admins
-                  .map(
-                    (a) => `
-                  <tr>
-                    <td class="px-4 py-3 whitespace-nowrap"><span class="font-semibold text-slate-900">${escapeHtml(a.stateCode)}</span><br><span class="text-xs text-slate-500">${escapeHtml(a.fullName || '—')}</span></td>
-                    <td class="px-4 py-3 font-semibold text-slate-800">${escapeHtml(a.role)}</td>
-                    <td class="px-4 py-3 text-xs text-slate-600">${escapeHtml(formatDate(a.grantedAt))} ${a.grantedByName ? `by ${escapeHtml(a.grantedByName)}` : ''}</td>
-                    <td class="px-4 py-3 text-xs text-slate-600">${a.revokedAt ? `${escapeHtml(formatDate(a.revokedAt))} ${a.revokedByName ? `by ${escapeHtml(a.revokedByName)}` : ''}` : '—'}</td>
-                    <td class="px-4 py-3">${statusBadge(a.isActive ? 'active' : 'inactive')}</td>
-                    <td class="px-4 py-3">
-                      ${
-                        canManage && a.isActive
-                          ? `<button type="button" data-admin-id="${escapeHtml(a.id)}" class="revoke-admin-btn text-xs font-semibold text-rose-700 hover:text-rose-800">Revoke</button>`
-                          : '<span class="text-xs text-slate-400">—</span>'
-                      }
-                    </td>
-                  </tr>
-                `
-                  )
-                  .join('')}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      `;
-
-      adminsBox.querySelectorAll('.revoke-admin-btn').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-          try {
-            await api.revokeAdmin(group.groupId, btn.dataset.adminId);
-            showToast('Administrative role revoked.');
-            await loadAdmins();
-            await loadAuditLogs();
-          } catch (error) {
-            showToast(error.message, 'error');
-          }
-        });
-      });
-    } catch (error) {
-      adminsBox.innerHTML = renderError(error.message);
     }
   }
 
@@ -376,53 +373,22 @@ export async function renderGovernanceView(container, group) {
       }
       const fd = new FormData(form);
       try {
-        await api.assignLeadership(group.groupId, {
+        const res = await api.assignLeadership(group.groupId, {
           membershipId: fd.get('membershipId'),
           position: fd.get('position'),
+          role: fd.get('role') || undefined,
           startsOn: fd.get('startsOn'),
           monthlyDuesExempt: fd.get('monthlyDuesExempt') === 'on',
-        });
-        showToast('Leadership position assigned.');
-        form.reset();
-        auditPage = 1;
-        await Promise.all([loadLeadership(), loadAuditLogs()]);
-      } catch (error) {
-        showToast(error.message, 'error');
-      } finally {
-        if (submitBtn) {
-          submitBtn.disabled = false;
-          submitBtn.textContent = originalText;
-          submitBtn.classList.remove('opacity-60', 'cursor-not-allowed');
-        }
-      }
-    });
-
-    container.querySelector('#grant-admin-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const form = e.target;
-      const submitBtn = form.querySelector('button[type="submit"]');
-      const originalText = submitBtn?.textContent || 'Grant Role';
-      if (submitBtn) {
-        submitBtn.disabled = true;
-        submitBtn.textContent = 'Granting...';
-        submitBtn.classList.add('opacity-60', 'cursor-not-allowed');
-      }
-      const fd = new FormData(form);
-      try {
-        const res = await api.grantAdmin(group.groupId, {
-          membershipId: fd.get('membershipId'),
-          role: fd.get('role'),
           email: fd.get('email')?.trim() || undefined,
-          password: fd.get('password') || undefined,
         });
         showToast(
-          res.data?.loginCreated
-            ? `Role granted and login created for ${res.data.email}.`
-            : 'Administrative role granted.'
+          res.data?.grantedAdmin?.inviteSent
+            ? `Position assigned and invite sent to ${res.data.grantedAdmin.email} to set their own password.`
+            : 'Leadership position and role updated.'
         );
         form.reset();
         auditPage = 1;
-        await Promise.all([loadAdmins(), loadAuditLogs()]);
+        await Promise.all([loadLeadershipAndRoles(), loadAuditLogs()]);
       } catch (error) {
         showToast(error.message, 'error');
       } finally {
@@ -435,10 +401,107 @@ export async function renderGovernanceView(container, group) {
     });
   }
 
+  function openTransferDialog(assignment) {
+    document.getElementById('transfer-leadership-dialog')?.remove();
+    const candidates = activeGroupMembers.filter((m) => m.id !== assignment.membershipId);
+    const today = new Date().toISOString().slice(0, 10);
+
+    const dialog = document.createElement('dialog');
+    dialog.id = 'transfer-leadership-dialog';
+    dialog.className =
+      'm-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border border-slate-200 bg-white p-6 text-slate-900 shadow-2xl';
+    dialog.innerHTML = `
+      <div class="flex items-start justify-between gap-3 border-b border-slate-200 pb-3">
+        <div>
+          <h3 class="text-base font-bold text-slate-900">Transfer Position: ${escapeHtml(assignment.position)}</h3>
+          <p class="text-xs text-slate-500">Current holder: ${escapeHtml(assignment.fullName)} (${escapeHtml(assignment.stateCode)})</p>
+        </div>
+        <button type="button" data-close-transfer aria-label="Close" class="rounded-lg p-1 text-slate-500 hover:bg-slate-100">
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <form id="transfer-leadership-form" class="mt-4 space-y-4">
+        <p class="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
+          Transferring ends the current holder's tenure, transfers any active administrative role(s) they hold to the new holder, and keeps all dues already waived up to the transfer date waived.
+        </p>
+
+        <div>
+          <label for="transfer-target-member" class="block text-xs font-medium text-slate-600">Transfer To (Active Member) *</label>
+          <select id="transfer-target-member" name="targetMembershipId" required class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+            <option value="">Select active member</option>
+            ${candidates
+              .map(
+                (m) =>
+                  `<option value="${escapeHtml(m.id)}">${escapeHtml(m.members.state_code)} — ${escapeHtml(m.members.full_name)}</option>`
+              )
+              .join('')}
+          </select>
+        </div>
+
+        <div>
+          <label for="transfer-date" class="block text-xs font-medium text-slate-600">Transfer Date *</label>
+          <input id="transfer-date" name="transferDate" type="date" value="${escapeHtml(today)}" required class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+        </div>
+
+        <div>
+          <label for="transfer-email" class="block text-xs font-medium text-slate-600">Invite Email (if no account yet)</label>
+          <input id="transfer-email" name="email" type="email" placeholder="member@example.com" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+          <p class="mt-1 text-[11px] text-slate-500">Only needed if the incoming member has no account yet — they will receive an invite link to set their own password.</p>
+        </div>
+
+        <div class="flex items-center justify-end gap-2.5 pt-2">
+          <button type="button" data-close-transfer class="rounded-lg border border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Cancel</button>
+          <button id="transfer-submit-btn" type="submit" class="rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50">Confirm Transfer</button>
+        </div>
+      </form>
+    `;
+
+    document.body.appendChild(dialog);
+    const closeDialog = () => {
+      if (dialog.open) dialog.close();
+      dialog.remove();
+    };
+    dialog.querySelectorAll('[data-close-transfer]').forEach((el) => {
+      el.addEventListener('click', closeDialog);
+    });
+    dialog.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      closeDialog();
+    });
+
+    const form = dialog.querySelector('#transfer-leadership-form');
+    const submitBtn = dialog.querySelector('#transfer-submit-btn');
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Transferring...';
+      const fd = new FormData(form);
+      try {
+        const res = await api.transferLeadership(group.groupId, assignment.id, {
+          targetMembershipId: fd.get('targetMembershipId'),
+          transferDate: fd.get('transferDate'),
+          email: fd.get('email')?.trim() || undefined,
+        });
+        showToast(res.message);
+        closeDialog();
+        auditPage = 1;
+        await Promise.all([loadLeadershipAndRoles(), loadAuditLogs()]);
+      } catch (error) {
+        showToast(error.message, 'error');
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Confirm Transfer';
+      }
+    });
+
+    dialog.showModal();
+  }
+
   await Promise.all([
     populateActiveMemberSelects(),
-    loadLeadership(),
-    loadAdmins(),
+    loadLeadershipAndRoles(),
     loadAuditLogs(),
   ]);
 }

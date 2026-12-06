@@ -215,7 +215,7 @@ export async function onboardCdsGroup({
 
     const { error: adminRoleError } = await supabase.from('cds_group_admins').insert({
       membership_id: membershipRow.id,
-      role: 'owner',
+      role: 'president',
       granted_by: actorId,
     });
 
@@ -262,7 +262,7 @@ export async function onboardCdsGroup({
       fullName: owner.fullName.trim(),
       position: leaderPosition,
       monthlyDuesExempt: isExempt,
-      role: 'owner',
+      role: 'president',
     };
   }
 

@@ -3,7 +3,7 @@ import { escapeHtml, formatDate, formatNaira, formatNetDue, statusBadge } from '
 import { renderEmpty, renderError, renderLoading, showToast } from '../components/ui.js';
 
 export async function renderCustomDuesView(container, group) {
-  const canCreate = ['owner', 'admin', 'president', 'vice_president'].includes(group.role);
+  const canCreate = ['admin', 'president', 'vice_president'].includes(group.role);
 
   container.innerHTML = `
     <div class="space-y-6">

@@ -16,21 +16,21 @@ const router = Router();
 router.post(
   '/groups/:groupId/dues',
   authenticateUser,
-  authorizeGroupRole('owner', 'admin', 'president', 'vice_president'),
+  authorizeGroupRole('admin', 'president', 'vice_president'),
   createCustomDueController
 );
 
 router.get(
   '/groups/:groupId/dues',
   authenticateUser,
-  authorizeGroupRole('owner', 'admin', 'president', 'vice_president', 'secretary', 'treasurer', 'payment_recorder', 'viewer'),
+  authorizeGroupRole('admin', 'president', 'vice_president', 'secretary', 'treasurer', 'payment_recorder', 'viewer'),
   getCustomDuesController
 );
 
 router.get(
   '/groups/:groupId/dues/:dueId',
   authenticateUser,
-  authorizeGroupRole('owner', 'admin', 'president', 'vice_president', 'secretary', 'treasurer', 'payment_recorder', 'viewer'),
+  authorizeGroupRole('admin', 'president', 'vice_president', 'secretary', 'treasurer', 'payment_recorder', 'viewer'),
   getCustomDueDetailsController
 );
 

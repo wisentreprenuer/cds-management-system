@@ -9,6 +9,8 @@ export const authState = {
   profile: null,
   groups: [],
   selectedGroupId: localStorage.getItem(STORAGE_GROUP_KEY) || null,
+  needsPasswordSetup: false,
+  authError: null,
   error: null,
 };
 
@@ -86,6 +88,24 @@ export async function initAuth() {
     return;
   }
 
+  const initialHash = window.location.hash || '';
+  const initialSearch = window.location.search || '';
+  if (
+    initialSearch.includes('view=set-password') ||
+    initialHash.includes('type=invite') ||
+    initialHash.includes('type=recovery')
+  ) {
+    authState.needsPasswordSetup = true;
+  }
+
+  if (initialHash.includes('error=')) {
+    const hashParams = new URLSearchParams(initialHash.replace(/^#/, ''));
+    const desc = hashParams.get('error_description') || hashParams.get('error');
+    if (desc) {
+      authState.authError = desc.replace(/\+/g, ' ');
+    }
+  }
+
   const {
     data: { session },
   } = await supabase.auth.getSession();
@@ -97,7 +117,10 @@ export async function initAuth() {
   authState.initialized = true;
   notify();
 
-  supabase.auth.onAuthStateChange(async (_event, nextSession) => {
+  supabase.auth.onAuthStateChange(async (event, nextSession) => {
+    if (event === 'PASSWORD_RECOVERY') {
+      authState.needsPasswordSetup = true;
+    }
     const prevUserId = authState.user?.id || null;
     const nextUserId = nextSession?.user?.id || null;
     authState.user = nextSession?.user ?? null;
@@ -143,6 +166,34 @@ export async function signInWithGoogle() {
     },
   });
   if (error) throw error;
+  return data;
+}
+
+export async function sendPasswordSetupEmail(email) {
+  if (!supabase) {
+    throw new Error('Supabase client is not configured.');
+  }
+  const redirectTo = `${window.location.origin}/?view=set-password`;
+  const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+    redirectTo,
+  });
+  if (error) throw error;
+}
+
+export async function updateOwnPassword(newPassword) {
+  if (!supabase) {
+    throw new Error('Supabase client is not configured.');
+  }
+  const { data, error } = await supabase.auth.updateUser({
+    password: newPassword,
+  });
+  if (error) throw error;
+  authState.needsPasswordSetup = false;
+  if (data?.user) {
+    authState.user = data.user;
+    await refreshAdminContext();
+  }
+  notify();
   return data;
 }
 

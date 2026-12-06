@@ -2,6 +2,7 @@ import {
   getLeadershipAssignments,
   assignLeadershipPosition,
   endLeadershipAssignment,
+  transferLeadershipPosition,
   getGroupAdmins,
   grantGroupAdminRole,
   revokeGroupAdminRole,
@@ -10,7 +11,6 @@ import {
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ALLOWED_ROLES = [
-  'owner',
   'admin',
   'president',
   'vice_president',
@@ -44,7 +44,16 @@ export async function getLeadershipController(req, res, next) {
 export async function assignLeadershipController(req, res, next) {
   try {
     const { groupId } = req.params;
-    const { membershipId, position, monthlyDuesExempt = true, startsOn, endsOn } = req.body;
+    const {
+      membershipId,
+      position,
+      monthlyDuesExempt = true,
+      startsOn,
+      endsOn,
+      role,
+      email,
+      password,
+    } = req.body;
 
     if (!membershipId || !UUID_REGEX.test(membershipId)) {
       return res.status(400).json({
@@ -57,6 +66,13 @@ export async function assignLeadershipController(req, res, next) {
       return res.status(400).json({
         status: 'error',
         message: 'Leadership position name is required.',
+      });
+    }
+
+    if (role !== undefined && role !== null && role !== '' && !ALLOWED_ROLES.includes(role)) {
+      return res.status(400).json({
+        status: 'error',
+        message: `Role must be one of: ${ALLOWED_ROLES.join(', ')}.`,
       });
     }
 
@@ -81,7 +97,11 @@ export async function assignLeadershipController(req, res, next) {
       monthlyDuesExempt,
       startsOn,
       endsOn,
+      role: role || null,
+      email,
+      password,
       actorId: req.user.id,
+      actorRole: req.groupAdmin.role,
     });
 
     return res.status(201).json({
@@ -124,6 +144,60 @@ export async function endLeadershipController(req, res, next) {
     return res.status(200).json({
       status: 'success',
       message: 'Leadership assignment ended successfully.',
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function transferLeadershipController(req, res, next) {
+  try {
+    const { groupId, assignmentId } = req.params;
+    const {
+      targetMembershipId,
+      transferDate = new Date().toISOString().slice(0, 10),
+      email,
+      password,
+    } = req.body;
+
+    if (!assignmentId || !UUID_REGEX.test(assignmentId)) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'A valid assignmentId UUID is required.',
+      });
+    }
+
+    if (!targetMembershipId || !UUID_REGEX.test(targetMembershipId)) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'A valid targetMembershipId UUID is required.',
+      });
+    }
+
+    if (!isValidIsoDate(transferDate)) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'transferDate must be a valid date in YYYY-MM-DD format.',
+      });
+    }
+
+    const result = await transferLeadershipPosition({
+      groupId,
+      assignmentId,
+      targetMembershipId,
+      transferDate,
+      email,
+      password,
+      actorId: req.user.id,
+      actorRole: req.groupAdmin.role,
+    });
+
+    return res.status(200).json({
+      status: 'success',
+      message: result.inviteSent
+        ? `Position transferred to ${result.targetMember.fullName || result.targetMember.stateCode}. An invite link was sent to set their own password.`
+        : `Position transferred to ${result.targetMember.fullName || result.targetMember.stateCode}.`,
       data: result,
     });
   } catch (error) {

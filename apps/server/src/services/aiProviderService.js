@@ -28,7 +28,60 @@ function extractJsonFromText(rawText) {
   return JSON.parse(cleaned);
 }
 
-async function parseWithGemini(text) {
+function buildAiAssistPrompt() {
+  const today = new Date().toISOString().slice(0, 10);
+  const year = today.slice(0, 4);
+  return `You are an AI assistant for an NYSC CDS Management System.
+Classify the administrator's prompt into ONE of two intents and return ONLY valid JSON:
+1. "register_members": registering one or more Corp Members.
+2. "record_payments": recording one or more payments (for one member or multiple members).
+
+Current date: ${today} (current year: ${year}).
+
+If intent is "register_members", return:
+{
+  "intent": "register_members",
+  "entries": [
+    {
+      "stateCode": "UPPERCASE_STATE_CODE",
+      "callUpNumber": "UPPERCASE_CALL_UP_NUMBER",
+      "fullName": "Full Name",
+      "phoneNumber": "08012345678",
+      "joinedOn": "YYYY-MM-DD",
+      "serviceEndDate": "YYYY-MM-DD"
+    }
+  ]
+}
+Rules for "register_members":
+- Normalize stateCode and callUpNumber to uppercase without surrounding spaces.
+- Do not invent missing stateCode, callUpNumber, fullName, or phoneNumber; set missing ones to null.
+- Convert dates to "YYYY-MM-DD". If a group-wide joinedOn or serviceEndDate is given (e.g. "all joined today" or "passing out 2027-04-26"), apply it to every member unless overridden. If joinedOn is omitted and "today" is implied, use "${today}"; otherwise null.
+
+If intent is "record_payments", return:
+{
+  "intent": "record_payments",
+  "entries": [
+    {
+      "stateCode": "UPPERCASE_STATE_CODE",
+      "months": ["YYYY-MM"],
+      "customDueNames": ["Optional Custom Due Name"],
+      "amount": null,
+      "paymentMethod": null,
+      "notes": null
+    }
+  ]
+}
+Rules for "record_payments":
+- Normalize stateCode to uppercase without spaces.
+- Convert month names (e.g. "January 2026", "Jan, Feb and March") into "YYYY-MM" strings. If no year is mentioned, assume ${year}.
+- If a custom due name is mentioned instead of or alongside months, put it in "customDueNames".
+- If the prompt specifies multiple separate payments for the same member (for example different payment methods or separate lines), emit separate entries in "entries" for each payment.
+- If an explicit naira amount is mentioned for that entry, set "amount" to a number; otherwise null.
+- If paymentMethod is mentioned for an entry, normalize to "bank_transfer", "cash", or "pos"; otherwise null.
+- Return ONLY raw JSON with no markdown fences or commentary.`;
+}
+
+async function parseWithGeminiPrompt(promptText) {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     const err = new Error('GEMINI_API_KEY is not configured on the server.');
@@ -43,7 +96,7 @@ async function parseWithGemini(text) {
     contents: [
       {
         role: 'user',
-        parts: [{ text: `${SYSTEM_PROMPT}\n\nText to parse:\n${text}` }],
+        parts: [{ text: promptText }],
       },
     ],
     generationConfig: {
@@ -83,6 +136,10 @@ async function parseWithGemini(text) {
   }
 
   return extractJsonFromText(content);
+}
+
+async function parseWithGemini(text) {
+  return parseWithGeminiPrompt(`${SYSTEM_PROMPT}\n\nText to parse:\n${text}`);
 }
 
 async function parseWithGroq(text) {
@@ -203,6 +260,29 @@ export async function parsePaymentTextWithAI(text, providerOverride) {
 
   return {
     provider: providerName,
+    entries: parsed.entries,
+  };
+}
+
+export async function parseAiAssistText(text) {
+  const prompt = `${buildAiAssistPrompt()}\n\nAdministrator prompt:\n${text}`;
+  const parsed = await parseWithGeminiPrompt(prompt);
+
+  if (
+    !parsed ||
+    !['register_members', 'record_payments'].includes(parsed.intent) ||
+    !Array.isArray(parsed.entries)
+  ) {
+    const err = new Error(
+      'AI could not determine a valid task (register_members or record_payments) from the prompt.'
+    );
+    err.statusCode = 502;
+    throw err;
+  }
+
+  return {
+    provider: 'gemini',
+    intent: parsed.intent,
     entries: parsed.entries,
   };
 }

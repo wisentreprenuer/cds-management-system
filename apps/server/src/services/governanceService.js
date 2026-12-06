@@ -113,7 +113,11 @@ export async function assignLeadershipPosition({
   monthlyDuesExempt = true,
   startsOn,
   endsOn = null,
+  role = null,
+  email,
+  password,
   actorId,
+  actorRole,
 }) {
   const { data: membership, error: membershipError } = await supabase
     .from('memberships')
@@ -166,6 +170,26 @@ export async function assignLeadershipPosition({
     });
   }
 
+  let grantedAdmin = null;
+  if (role) {
+    try {
+      grantedAdmin = await grantGroupAdminRole({
+        groupId,
+        membershipId,
+        role,
+        email,
+        password,
+        actorId,
+        actorRole,
+      });
+    } catch (grantErr) {
+      if (grantErr.statusCode !== 409) {
+        await supabase.from('leadership_assignments').delete().eq('id', created.id).catch(() => {});
+        throw grantErr;
+      }
+    }
+  }
+
   const { error: auditError } = await supabase.from('audit_logs').insert({
     cds_group_id: groupId,
     actor_id: actorId,
@@ -185,7 +209,10 @@ export async function assignLeadershipPosition({
     console.error('Failed to log leadership assignment:', auditError.message);
   }
 
-  return created;
+  return {
+    ...created,
+    grantedAdmin,
+  };
 }
 
 export async function endLeadershipAssignment({ groupId, assignmentId, endsOn, actorId }) {
@@ -234,6 +261,241 @@ export async function endLeadershipAssignment({ groupId, assignmentId, endsOn, a
   }
 
   return updated;
+}
+
+function shiftIsoDate(isoDate, deltaDays) {
+  const ms = Date.parse(`${isoDate}T00:00:00.000Z`) + deltaDays * 86400000;
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+function getClientInviteRedirectUrl() {
+  const base =
+    process.env.CLIENT_URL ||
+    process.env.CORS_ORIGIN?.split(',')[0]?.trim() ||
+    'https://cdsreport.ng';
+  return `${base.replace(/\/+$/, '')}/?view=set-password`;
+}
+
+export async function transferLeadershipPosition({
+  groupId,
+  assignmentId,
+  targetMembershipId,
+  transferDate,
+  email,
+  password,
+  actorId,
+  actorRole,
+}) {
+  const { data: existing, error: findError } = await supabase
+    .from('leadership_assignments')
+    .select('id, membership_id, position, monthly_dues_exempt, starts_on, ends_on')
+    .eq('id', assignmentId)
+    .eq('cds_group_id', groupId)
+    .maybeSingle();
+
+  if (findError) throw findError;
+
+  if (!existing) {
+    const err = new Error('Leadership assignment not found in this CDS group.');
+    err.statusCode = 404;
+    throw err;
+  }
+
+  if (existing.ends_on !== null) {
+    const err = new Error('Only an active leadership assignment can be transferred.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  if (targetMembershipId === existing.membership_id) {
+    const err = new Error('Select a different active member to transfer this position to.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  if (transferDate < existing.starts_on) {
+    const err = new Error('Transfer date cannot precede the current holder start date.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const { data: targetMembership, error: targetError } = await supabase
+    .from('memberships')
+    .select('id, member_id, status, members!inner(state_code, full_name)')
+    .eq('id', targetMembershipId)
+    .eq('cds_group_id', groupId)
+    .maybeSingle();
+
+  if (targetError) throw targetError;
+
+  if (!targetMembership || targetMembership.status !== 'active') {
+    const err = new Error('Target active membership not found in this CDS group.');
+    err.statusCode = 404;
+    throw err;
+  }
+
+  const { data: outgoingAdmins, error: outgoingAdminsError } = await supabase
+    .from('cds_group_admins')
+    .select('id, role')
+    .eq('membership_id', existing.membership_id)
+    .is('revoked_at', null);
+
+  if (outgoingAdminsError) throw outgoingAdminsError;
+
+  const rolesToTransfer = (outgoingAdmins || []).filter(
+    (a) => a.role !== 'president' || actorRole === 'president'
+  );
+
+  // If the outgoing holder has admin role(s) to transfer, ensure target has a login account (or valid email+password) before mutating anything.
+  if (rolesToTransfer.length > 0) {
+    const { data: targetProfile, error: targetProfileError } = await supabase
+      .from('profiles')
+      .select('id')
+      .eq('member_id', targetMembership.member_id)
+      .maybeSingle();
+
+    if (targetProfileError) throw targetProfileError;
+
+    if (!targetProfile) {
+      const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+
+      if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+        const err = new Error(
+          'The incoming member does not have a login account yet. Provide their email address so we can send them an invite to set their own password.'
+        );
+        err.statusCode = 400;
+        throw err;
+      }
+    }
+  }
+
+  // Ensure outgoing holder's waived monthly dues up to transferDate remain waived.
+  const outgoingEndsOn =
+    transferDate > existing.starts_on ? shiftIsoDate(transferDate, -1) : transferDate;
+  const incomingStartsOn =
+    transferDate > existing.starts_on ? transferDate : shiftIsoDate(transferDate, 1);
+
+  if (existing.monthly_dues_exempt) {
+    await waiveExemptMonthlyObligations({
+      groupId,
+      membershipId: existing.membership_id,
+      startsOn: existing.starts_on,
+      endsOn: transferDate,
+    });
+  }
+
+  // 1. End outgoing holder's leadership tenure.
+  const { error: endError } = await supabase
+    .from('leadership_assignments')
+    .update({ ends_on: outgoingEndsOn })
+    .eq('id', assignmentId);
+
+  if (endError) throw endError;
+
+  // 2. Assign the same position & dues-exempt setting to the incoming holder.
+  const { data: newAssignment, error: insertError } = await supabase
+    .from('leadership_assignments')
+    .insert({
+      cds_group_id: groupId,
+      membership_id: targetMembershipId,
+      position: existing.position,
+      monthly_dues_exempt: Boolean(existing.monthly_dues_exempt),
+      starts_on: incomingStartsOn,
+      ends_on: null,
+      assigned_by: actorId,
+    })
+    .select('id, membership_id, position, monthly_dues_exempt, starts_on, ends_on, created_at')
+    .single();
+
+  if (insertError) {
+    // Roll back ending the previous assignment if creating the replacement fails.
+    await supabase
+      .from('leadership_assignments')
+      .update({ ends_on: existing.ends_on })
+      .eq('id', assignmentId)
+      .catch(() => {});
+    throw insertError;
+  }
+
+  if (existing.monthly_dues_exempt) {
+    await waiveExemptMonthlyObligations({
+      groupId,
+      membershipId: targetMembershipId,
+      startsOn: incomingStartsOn,
+      endsOn: null,
+    });
+  }
+
+  // 3. Transfer active administrative role(s) from outgoing holder to incoming holder.
+  const transferredRoles = [];
+  let inviteSent = false;
+  for (const adminRow of rolesToTransfer) {
+    try {
+      const granted = await grantGroupAdminRole({
+        groupId,
+        membershipId: targetMembershipId,
+        role: adminRow.role,
+        email,
+        password,
+        actorId,
+        actorRole,
+      });
+      if (granted?.inviteSent) inviteSent = true;
+    } catch (grantErr) {
+      // Ignore if target member already holds this exact role.
+      if (grantErr.statusCode !== 409) {
+        throw grantErr;
+      }
+    }
+
+    await revokeGroupAdminRole({
+      groupId,
+      adminId: adminRow.id,
+      actorId,
+      actorRole,
+    });
+
+    transferredRoles.push(adminRow.role);
+  }
+
+  const { error: auditError } = await supabase.from('audit_logs').insert({
+    cds_group_id: groupId,
+    actor_id: actorId,
+    action: 'leadership_transferred',
+    entity_type: 'leadership_assignment',
+    entity_id: newAssignment.id,
+    old_values: {
+      previous_assignment_id: assignmentId,
+      from_membership_id: existing.membership_id,
+      position: existing.position,
+      ended_on: outgoingEndsOn,
+      transferred_roles: transferredRoles,
+    },
+    new_values: {
+      new_assignment_id: newAssignment.id,
+      to_membership_id: targetMembershipId,
+      position: existing.position,
+      starts_on: incomingStartsOn,
+      monthly_dues_exempt: Boolean(existing.monthly_dues_exempt),
+      transferred_roles: transferredRoles,
+    },
+  });
+
+  if (auditError) {
+    console.error('Failed to log leadership transfer:', auditError.message);
+  }
+
+  return {
+    previousAssignmentId: assignmentId,
+    newAssignment,
+    transferredRoles,
+    inviteSent,
+    targetMember: {
+      membershipId: targetMembershipId,
+      stateCode: targetMembership.members?.state_code,
+      fullName: targetMembership.members?.full_name,
+    },
+  };
 }
 
 export async function getGroupAdmins(groupId) {
@@ -303,8 +565,8 @@ export async function grantGroupAdminRole({
   actorId,
   actorRole,
 }) {
-  if (role === 'owner' && actorRole !== 'owner') {
-    const err = new Error('Only a group owner can grant the owner role.');
+  if (role === 'president' && actorRole !== 'president') {
+    const err = new Error('Only a group president can grant the president role.');
     err.statusCode = 403;
     throw err;
   }
@@ -334,6 +596,7 @@ export async function grantGroupAdminRole({
 
   let createdAuthUserId = null;
   let normalizedEmail = null;
+  let inviteSent = false;
 
   if (!existingProfile) {
     normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
@@ -341,15 +604,7 @@ export async function grantGroupAdminRole({
 
     if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       const err = new Error(
-        'This member does not have a login account yet. Please provide a valid email address and password.'
-      );
-      err.statusCode = 400;
-      throw err;
-    }
-
-    if (rawPassword.length < 8) {
-      const err = new Error(
-        'Please provide a temporary password of at least 8 characters for the new login account.'
+        'This member does not have a login account yet. Please provide their email address so we can send an invite link to set their own password.'
       );
       err.statusCode = 400;
       throw err;
@@ -357,17 +612,35 @@ export async function grantGroupAdminRole({
 
     const memberFullName = membership.members?.full_name?.trim() || 'CDS Administrator';
 
-    const { data: authData, error: authError } = await supabase.auth.admin.createUser({
-      email: normalizedEmail,
-      password: rawPassword,
-      email_confirm: true,
-      user_metadata: {
-        full_name: memberFullName,
-      },
-    });
+    let authResult;
+    if (rawPassword) {
+      if (rawPassword.length < 8) {
+        const err = new Error(
+          'Password must be at least 8 characters.'
+        );
+        err.statusCode = 400;
+        throw err;
+      }
+      authResult = await supabase.auth.admin.createUser({
+        email: normalizedEmail,
+        password: rawPassword,
+        email_confirm: true,
+        user_metadata: {
+          full_name: memberFullName,
+        },
+      });
+    } else {
+      authResult = await supabase.auth.admin.inviteUserByEmail(normalizedEmail, {
+        data: { full_name: memberFullName },
+        redirectTo: getClientInviteRedirectUrl(),
+      });
+      if (!authResult.error) inviteSent = true;
+    }
+
+    const { data: authData, error: authError } = authResult;
 
     if (authError) {
-      const err = new Error(`Login account creation failed: ${authError.message}`);
+      const err = new Error(`Login invite failed: ${authError.message}`);
       err.statusCode = 400;
       throw err;
     }
@@ -431,6 +704,7 @@ export async function grantGroupAdminRole({
   return {
     ...created,
     loginCreated: Boolean(createdAuthUserId),
+    inviteSent,
     email: normalizedEmail,
   };
 }
@@ -467,24 +741,24 @@ export async function revokeGroupAdminRole({ groupId, adminId, actorId, actorRol
     throw err;
   }
 
-  if (target.role === 'owner' && actorRole !== 'owner') {
-    const err = new Error('Only a group owner can revoke an owner role.');
+  if (target.role === 'president' && actorRole !== 'president') {
+    const err = new Error('Only a group president can revoke a president role.');
     err.statusCode = 403;
     throw err;
   }
 
-  if (target.role === 'owner') {
+  if (target.role === 'president') {
     const { count, error: countError } = await supabase
       .from('cds_group_admins')
       .select('id, memberships!inner(cds_group_id)', { count: 'exact', head: true })
       .eq('memberships.cds_group_id', groupId)
-      .eq('role', 'owner')
+      .eq('role', 'president')
       .is('revoked_at', null);
 
     if (countError) throw countError;
 
     if ((count ?? 0) <= 1) {
-      const err = new Error('Cannot revoke the last remaining owner of the CDS group.');
+      const err = new Error('Cannot revoke the last remaining president of the CDS group.');
       err.statusCode = 400;
       throw err;
     }

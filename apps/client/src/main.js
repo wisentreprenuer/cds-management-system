@@ -14,6 +14,7 @@ import { renderLandingView } from './views/landingView.js';
 import { renderPublicInfoView } from './views/publicInfoView.js';
 import { renderPublicLookupView } from './views/publicLookupView.js';
 import { renderLoginView } from './views/loginView.js';
+import { renderSetPasswordView } from './views/setPasswordView.js';
 import { renderDashboardView } from './views/dashboardView.js';
 import { renderMembersView } from './views/membersView.js';
 import { renderMemberDetailView } from './views/memberDetailView.js';
@@ -23,7 +24,7 @@ import { renderPaymentsView } from './views/paymentsView.js';
 import { renderPaymentDetailView } from './views/paymentDetailView.js';
 import { renderReportsView } from './views/reportsView.js';
 import { renderGovernanceView } from './views/governanceView.js';
-import { renderAiBulkPaymentView } from './views/aiBulkPaymentView.js';
+import { renderAiAssistView } from './views/aiAssistView.js';
 import { renderPlatformView } from './views/platformView.js';
 
 const app = document.getElementById('app');
@@ -239,7 +240,7 @@ const NAV_ICONS = {
     '<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 17.5v-11"/>',
   payments:
     '<rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" x2="22" y1="10" y2="10"/>',
-  aiBulk:
+  aiAssist:
     '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/>',
   reports:
     '<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>',
@@ -263,10 +264,17 @@ const NAV_ITEMS = [
   { route: '#/custom-dues', label: 'Custom Dues', icon: 'customDues' },
   { route: '#/payments', label: 'Payments', icon: 'payments' },
   {
-    route: '#/ai-bulk',
-    label: 'AI Bulk Payments',
-    icon: 'aiBulk',
-    roles: ['treasurer', 'payment_recorder'],
+    route: '#/ai-assist',
+    label: 'AI Assist',
+    icon: 'aiAssist',
+    roles: [
+      'admin',
+      'president',
+      'vice_president',
+      'secretary',
+      'treasurer',
+      'payment_recorder',
+    ],
   },
   { route: '#/reports', label: 'Reports', icon: 'reports' },
   { route: '#/governance', label: 'Leadership & Admin', icon: 'governance' },
@@ -276,6 +284,15 @@ const NAV_ITEMS = [
 
 function getRoute() {
   const hash = window.location.hash;
+  const search = window.location.search;
+  if (
+    search.includes('view=set-password') ||
+    hash.includes('type=invite') ||
+    hash.includes('type=recovery') ||
+    hash.startsWith('#/set-password')
+  ) {
+    return '#/set-password';
+  }
   if (!hash || hash === '#' || hash === '#/' || hash.startsWith('#access_token=') || hash.startsWith('#error=')) {
     return authState.user ? '#/dashboard' : '#/';
   }
@@ -667,6 +684,11 @@ async function renderApp() {
     return;
   }
 
+  if (route === '#/set-password' || authState.needsPasswordSetup) {
+    renderSetPasswordView(app);
+    return;
+  }
+
   if (route === '#/login') {
     if (authState.user) {
       window.location.hash = '#/dashboard';
@@ -734,11 +756,23 @@ async function renderApp() {
       await renderGovernanceView(content, group);
       break;
     case '#/ai-bulk':
-      if (!['treasurer', 'payment_recorder'].includes(group.role)) {
+      window.location.hash = '#/ai-assist';
+      break;
+    case '#/ai-assist':
+      if (
+        ![
+          'admin',
+          'president',
+          'vice_president',
+          'secretary',
+          'treasurer',
+          'payment_recorder',
+        ].includes(group.role)
+      ) {
         window.location.hash = '#/dashboard';
         return;
       }
-      renderAiBulkPaymentView(content, group);
+      renderAiAssistView(content, group);
       break;
     default:
       if (route.startsWith('#/members/')) {

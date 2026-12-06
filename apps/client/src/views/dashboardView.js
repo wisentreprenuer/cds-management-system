@@ -4,7 +4,7 @@ import { renderEmpty, renderError, renderKpiCard, renderLoading } from '../compo
 
 export async function renderDashboardView(container, group) {
   const canRecordPayment = ['treasurer', 'payment_recorder'].includes(group.role);
-  const canManageMembers = ['owner', 'admin', 'president', 'vice_president', 'secretary'].includes(
+  const canManageMembers = ['admin', 'president', 'vice_president', 'secretary'].includes(
     group.role
   );
   container.innerHTML = renderLoading('Loading dashboard summary...', 'dashboard');

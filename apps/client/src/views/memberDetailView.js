@@ -4,7 +4,7 @@ import { downloadMemberStatementPdf } from '../utils/pdfReports.js';
 import { renderEmpty, renderError, renderLoading, showToast } from '../components/ui.js';
 
 export async function renderMemberDetailView(container, group, membershipId) {
-  const canEdit = ['owner', 'admin', 'president', 'vice_president', 'secretary'].includes(
+  const canEdit = ['admin', 'president', 'vice_president', 'secretary'].includes(
     group.role
   );
   const canClear = group.role === 'treasurer';
@@ -21,6 +21,14 @@ export async function renderMemberDetailView(container, group, membershipId) {
         0
       );
       const isCleared = Boolean(d.cleared_at);
+      const currentMonth = new Date().toISOString().slice(0, 7);
+      const passOutMonth = d.service_end_date ? String(d.service_end_date).slice(0, 7) : '';
+      const hasReachedPassOutMonth = Boolean(passOutMonth) && currentMonth >= passOutMonth;
+      const clearBlockReason = !hasReachedPassOutMonth
+        ? 'Cannot clear member before their passing-out month'
+        : totalOutstanding > 0
+          ? 'Member must settle all outstanding dues before clearance'
+          : '';
 
       container.innerHTML = `
         <div class="space-y-6">
@@ -52,19 +60,8 @@ export async function renderMemberDetailView(container, group, membershipId) {
               </div>
               <div class="flex flex-wrap items-center gap-3">
                 ${
-                  totalOutstanding > 0
-                    ? `<div class="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-right">
-                        <p class="text-[11px] font-semibold uppercase tracking-wide text-rose-700">Total Outstanding</p>
-                        <p class="text-xl font-extrabold text-rose-700">${escapeHtml(formatNaira(totalOutstanding))}</p>
-                      </div>`
-                    : `<div class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-right">
-                        <p class="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">Total Outstanding</p>
-                        <p class="text-xl font-extrabold text-emerald-700">₦0.00</p>
-                      </div>`
-                }
-                ${
                   canClear && !isCleared && ['active', 'completed'].includes(d.status)
-                    ? `<button id="clear-member-btn" type="button" ${totalOutstanding > 0 ? 'disabled title="Member must settle all outstanding dues before clearance"' : ''} class="rounded-lg bg-teal-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-40 disabled:cursor-not-allowed">Clear Member</button>`
+                    ? `<button id="clear-member-btn" type="button" ${clearBlockReason ? `disabled title="${escapeHtml(clearBlockReason)}"` : ''} class="rounded-lg bg-teal-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-40 disabled:cursor-not-allowed">Clear Member</button>`
                     : ''
                 }
                 <button id="download-member-detail-pdf-btn" type="button" class="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Download Report (PDF)</button>
@@ -77,10 +74,6 @@ export async function renderMemberDetailView(container, group, membershipId) {
                 <dd class="mt-0.5 font-medium text-slate-900">${escapeHtml(d.members.call_up_number || '—')}</dd>
               </div>
               <div>
-                <dt class="text-xs font-medium text-slate-500">NYSC Registration No.</dt>
-                <dd class="mt-0.5 font-medium text-slate-900">${escapeHtml(d.members.registration_number || '—')}</dd>
-              </div>
-              <div>
                 <dt class="text-xs font-medium text-slate-500">Phone Number</dt>
                 <dd class="mt-0.5 font-medium text-slate-900">${escapeHtml(d.members.phone_number || '—')}</dd>
               </div>
@@ -91,6 +84,10 @@ export async function renderMemberDetailView(container, group, membershipId) {
               <div>
                 <dt class="text-xs font-medium text-slate-500">Passing-Out Date</dt>
                 <dd class="mt-0.5 font-medium text-slate-900">${escapeHtml(formatDate(d.service_end_date))}</dd>
+              </div>
+              <div>
+                <dt class="text-xs font-medium text-slate-500">Total Outstanding</dt>
+                <dd class="mt-0.5 font-semibold ${totalOutstanding > 0 ? 'text-rose-700' : 'text-emerald-700'}">${totalOutstanding > 0 ? escapeHtml(formatNaira(totalOutstanding)) : '₦0.00'}</dd>
               </div>
               ${
                 d.left_on
@@ -112,18 +109,32 @@ export async function renderMemberDetailView(container, group, membershipId) {
               <form id="edit-member-form" class="space-y-3 rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
                 <h3 class="text-base font-semibold text-slate-900">Edit Member Details</h3>
                 <div>
+                  <label for="edit-state-code" class="block text-xs font-medium text-slate-600">NYSC State Code</label>
+                  <input id="edit-state-code" name="stateCode" value="${escapeHtml(d.members.state_code || '')}" required autocorrect="off" autocapitalize="characters" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                </div>
+                <div>
+                  <label for="edit-callup" class="block text-xs font-medium text-slate-600">Call-up Number</label>
+                  <input id="edit-callup" name="callUpNumber" value="${escapeHtml(d.members.call_up_number || '')}" required autocorrect="off" autocapitalize="characters" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                </div>
+                <div>
                   <label for="edit-fullname" class="block text-xs font-medium text-slate-600">Full Name</label>
                   <input id="edit-fullname" name="fullName" value="${escapeHtml(d.members.full_name)}" required class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
                 </div>
                 <div>
                   <label for="edit-phone" class="block text-xs font-medium text-slate-600">Phone Number</label>
-                  <input id="edit-phone" name="phoneNumber" value="${escapeHtml(d.members.phone_number || '')}" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                  <input id="edit-phone" name="phoneNumber" type="tel" value="${escapeHtml(d.members.phone_number || '')}" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
                 </div>
-                <div>
-                  <label for="edit-end" class="block text-xs font-medium text-slate-600">Passing-Out Date</label>
-                  <input id="edit-end" name="serviceEndDate" type="date" value="${escapeHtml(formatDate(d.service_end_date) === '—' ? '' : formatDate(d.service_end_date))}" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                <div class="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label for="edit-joined" class="block text-xs font-medium text-slate-600">Joined Date</label>
+                    <input id="edit-joined" name="joinedOn" type="date" value="${escapeHtml(formatDate(d.joined_on) === '—' ? '' : formatDate(d.joined_on))}" required class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                  </div>
+                  <div>
+                    <label for="edit-end" class="block text-xs font-medium text-slate-600">Passing-Out Date</label>
+                    <input id="edit-end" name="serviceEndDate" type="date" value="${escapeHtml(formatDate(d.service_end_date) === '—' ? '' : formatDate(d.service_end_date))}" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                  </div>
                 </div>
-                <button id="save-member-btn" type="submit" class="rounded-lg bg-slate-800 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-900">Save Changes</button>
+                <button id="save-member-btn" type="submit" class="rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800">Save Changes</button>
               </form>
 
               ${
@@ -283,8 +294,11 @@ export async function renderMemberDetailView(container, group, membershipId) {
           const fd = new FormData(editForm);
           try {
             await api.updateMember(group.groupId, membershipId, {
+              stateCode: fd.get('stateCode'),
+              callUpNumber: fd.get('callUpNumber'),
               fullName: fd.get('fullName'),
               phoneNumber: fd.get('phoneNumber'),
+              joinedOn: fd.get('joinedOn'),
               serviceEndDate: fd.get('serviceEndDate') || null,
             });
             showToast('Member updated.');

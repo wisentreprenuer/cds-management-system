@@ -24,7 +24,8 @@ import {
 import {
   aiParseBulkPaymentController,
   aiExecuteBulkPaymentController,
-} from '../controllers/aiBulkPaymentController.js';
+  aiAssistRunController,
+} from '../controllers/aiAssistController.js';
 
 const router = Router();
 
@@ -52,36 +53,43 @@ router.post(
 router.get(
   '/groups/:groupId/payments',
   authenticateUser,
-  authorizeGroupRole('owner', 'admin', 'president', 'vice_president', 'secretary', 'treasurer', 'payment_recorder', 'viewer'),
+  authorizeGroupRole('admin', 'president', 'vice_president', 'secretary', 'treasurer', 'payment_recorder', 'viewer'),
   getGroupPaymentsController
 );
 
 router.get(
   '/groups/:groupId/payments/:paymentId',
   authenticateUser,
-  authorizeGroupRole('owner', 'admin', 'president', 'vice_president', 'secretary', 'treasurer', 'payment_recorder', 'viewer'),
+  authorizeGroupRole('admin', 'president', 'vice_president', 'secretary', 'treasurer', 'payment_recorder', 'viewer'),
   getPaymentDetailsController
 );
 
 router.get(
   '/groups/:groupId/members/:stateCode/financial-summary',
   authenticateUser,
-  authorizeGroupRole('owner', 'admin', 'president', 'vice_president', 'secretary', 'treasurer', 'payment_recorder', 'viewer'),
+  authorizeGroupRole('admin', 'president', 'vice_president', 'secretary', 'treasurer', 'payment_recorder', 'viewer'),
   getFinancialSummary
 );
 
 router.get(
   '/groups/:groupId/analytics/monthly-dues',
   authenticateUser,
-  authorizeGroupRole('owner', 'admin', 'president', 'vice_president', 'secretary', 'treasurer', 'payment_recorder', 'viewer'),
+  authorizeGroupRole('admin', 'president', 'vice_president', 'secretary', 'treasurer', 'payment_recorder', 'viewer'),
   getMonthlyDuesAnalyticsController
 );
 
 router.get(
   '/groups/:groupId/analytics/dashboard',
   authenticateUser,
-  authorizeGroupRole('owner', 'admin', 'president', 'vice_president', 'secretary', 'treasurer', 'payment_recorder', 'viewer'),
+  authorizeGroupRole('admin', 'president', 'vice_president', 'secretary', 'treasurer', 'payment_recorder', 'viewer'),
   getGroupDashboardSummaryController
+);
+
+router.post(
+  '/groups/:groupId/ai-assist/run',
+  authenticateUser,
+  authorizeGroupRole('admin', 'president', 'vice_president', 'secretary', 'treasurer', 'payment_recorder'),
+  aiAssistRunController
 );
 
 router.post(

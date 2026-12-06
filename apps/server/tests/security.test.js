@@ -45,7 +45,7 @@ test('authenticateUser rejects missing or invalid bearer token with 401', async 
 });
 
 test('authorizeGroupRole blocks user without membership or group role with 403', async () => {
-  const middleware = authorizeGroupRole('owner', 'admin');
+  const middleware = authorizeGroupRole('president', 'admin');
   const req = {
     params: { groupId: '11111111-1111-1111-1111-111111111111' },
     user: { id: '00000000-0000-0000-0000-000000000000' },

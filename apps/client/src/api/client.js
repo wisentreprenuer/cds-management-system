@@ -209,7 +209,9 @@ export const api = {
       body,
     }),
 
-  // AI Bulk Payments
+  // AI Assist
+  aiAssistRun: (groupId, body) =>
+    apiRequest(`/api/groups/${groupId}/ai-assist/run`, { method: 'POST', body }),
   aiParseBulkPayments: (groupId, body) =>
     apiRequest(`/api/groups/${groupId}/payments/ai-parse`, { method: 'POST', body }),
   aiExecuteBulkPayments: (groupId, items) =>
@@ -226,6 +228,11 @@ export const api = {
     apiRequest(`/api/groups/${groupId}/leadership/${assignmentId}/end`, {
       method: 'PATCH',
       body: { endsOn },
+    }),
+  transferLeadership: (groupId, assignmentId, body) =>
+    apiRequest(`/api/groups/${groupId}/leadership/${assignmentId}/transfer`, {
+      method: 'POST',
+      body,
     }),
   getAdmins: (groupId) => apiRequest(`/api/groups/${groupId}/admins`),
   grantAdmin: (groupId, body) =>

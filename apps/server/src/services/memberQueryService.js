@@ -88,7 +88,6 @@ export async function getGroupMemberDetails({ groupId, membershipId }) {
           id,
           state_code,
           call_up_number,
-          registration_number,
           full_name,
           phone_number,
           created_at,
