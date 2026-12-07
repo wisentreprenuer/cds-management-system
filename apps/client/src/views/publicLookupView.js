@@ -7,7 +7,8 @@ import {
   formatNetDue,
   statusBadge,
 } from '../utils/format.js';
-import { renderError, renderKpiCard } from '../components/ui.js';
+import { renderError, renderKpiCard, showToast } from '../components/ui.js';
+import { downloadMemberStatementPdf } from '../utils/pdfReports.js';
 import { bindPublicHeaderEvents, renderPublicHeader } from '../components/publicHeader.js';
 
 export function renderPublicLookupView(container, { embedded = false } = {}) {
@@ -189,10 +190,10 @@ export function renderPublicLookupView(container, { embedded = false } = {}) {
       const clearanceState =
         member.clearedAt || Number(totals.outstandingBalance) <= 0 ? 'cleared' : 'not_cleared';
 
-      const positionsLabel =
+      const heldPosition =
         Array.isArray(member.positionsHeld) && member.positionsHeld.length > 0
           ? member.positionsHeld[0].position
-          : 'None';
+          : null;
 
       resultBox.innerHTML = `
         <div class="space-y-6">
@@ -205,12 +206,19 @@ export function renderPublicLookupView(container, { embedded = false } = {}) {
               <div class="flex flex-wrap items-center gap-2">
                 ${statusBadge(effectiveStatus)}
                 ${isPassingOutWindow ? statusBadge(clearanceState) : ''}
+                <button
+                  id="download-public-report-pdf-btn"
+                  type="button"
+                  class="rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+                >
+                  Download Report (PDF)
+                </button>
               </div>
             </div>
             <div class="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-xs text-slate-600">
               <span>CDS Group: <strong class="text-slate-900">${escapeHtml(member.cdsGroupName || '—')}</strong></span>
               <span>Local Government: <strong class="text-slate-900">${escapeHtml(member.lgaName || '—')}</strong></span>
-              <span>Position Held: <strong class="text-slate-900">${escapeHtml(positionsLabel)}</strong></span>
+              ${heldPosition ? `<span>Position Held: <strong class="text-slate-900">${escapeHtml(heldPosition)}</strong></span>` : ''}
               ${member.leftOn ? `<span>Left: <strong class="text-slate-900">${escapeHtml(formatDate(member.leftOn))}</strong></span>` : ''}
             </div>
           </div>
@@ -260,6 +268,34 @@ export function renderPublicLookupView(container, { embedded = false } = {}) {
           </div>
         </div>
       `;
+
+      resultBox
+        .querySelector('#download-public-report-pdf-btn')
+        ?.addEventListener('click', async (pdfEvent) => {
+          const pdfBtn = pdfEvent.currentTarget;
+          pdfBtn.disabled = true;
+          pdfBtn.textContent = 'Generating PDF...';
+          try {
+            await downloadMemberStatementPdf({
+              groupName: member.cdsGroupName || 'CDS Group',
+              lgaName: member.lgaName,
+              stateName: member.stateName,
+              member: {
+                stateCode: member.stateCode,
+                fullName: member.fullName,
+                membershipStatus: effectiveStatus,
+              },
+              obligations: dues,
+              payments: [],
+            });
+            showToast('CDS report PDF downloaded.');
+          } catch (err) {
+            showToast(err.message || 'Unable to generate PDF.', 'error');
+          } finally {
+            pdfBtn.disabled = false;
+            pdfBtn.textContent = 'Download Report (PDF)';
+          }
+        });
     } catch (error) {
       resultBox.innerHTML = renderError(error.message);
     } finally {
