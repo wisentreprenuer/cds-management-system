@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticateUser } from '../middleware/authenticateUser.js';
 import { authorizeGroupRole } from '../middleware/authorizeGroupRole.js';
+import { requirePlatformAdmin } from '../middleware/requirePlatformAdmin.js';
 import {
   getLeadershipController,
   assignLeadershipController,
@@ -10,6 +11,8 @@ import {
   grantGroupAdminController,
   revokeGroupAdminController,
   getGroupAuditLogsController,
+  updateMemberLoginEmailController,
+  unlinkMemberLoginController,
 } from '../controllers/governanceController.js';
 
 const router = Router();
@@ -68,6 +71,20 @@ router.get(
   authenticateUser,
   authorizeGroupRole('admin', 'president', 'vice_president', 'secretary', 'treasurer', 'viewer'),
   getGroupAuditLogsController
+);
+
+router.patch(
+  '/groups/:groupId/members/:membershipId/login-email',
+  authenticateUser,
+  requirePlatformAdmin,
+  updateMemberLoginEmailController
+);
+
+router.delete(
+  '/groups/:groupId/members/:membershipId/login',
+  authenticateUser,
+  requirePlatformAdmin,
+  unlinkMemberLoginController
 );
 
 export default router;

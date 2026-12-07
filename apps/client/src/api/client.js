@@ -241,4 +241,13 @@ export const api = {
     apiRequest(`/api/groups/${groupId}/admins/${adminId}/revoke`, { method: 'PATCH' }),
   getAuditLogs: (groupId, { page = 1, limit = 25 } = {}) =>
     apiRequest(`/api/groups/${groupId}/audit-logs?page=${page}&limit=${limit}`),
+  updateMemberLoginEmail: (groupId, membershipId, email) =>
+    apiRequest(`/api/groups/${groupId}/members/${membershipId}/login-email`, {
+      method: 'PATCH',
+      body: { email },
+    }),
+  unlinkMemberLogin: (groupId, membershipId) =>
+    apiRequest(`/api/groups/${groupId}/members/${membershipId}/login`, {
+      method: 'DELETE',
+    }),
 };

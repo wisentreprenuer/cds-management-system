@@ -1,9 +1,21 @@
 import { api } from '../api/client.js';
+import { authState } from '../auth/session.js';
 import { escapeHtml, formatDate, statusBadge } from '../utils/format.js';
 import { renderEmpty, renderError, renderLoading, showToast } from '../components/ui.js';
 
 export async function renderGovernanceView(container, group) {
   const canManage = ['admin', 'president', 'vice_president'].includes(group.role);
+  const isPlatformAdmin = Boolean(authState.profile?.isPlatformAdmin);
+  const isVicePresidentOnly = group.role === 'vice_president' && !isPlatformAdmin;
+  const canAssignPresident = isPlatformAdmin || group.role === 'admin';
+
+  function canRevokeRole(targetRole) {
+    if (isPlatformAdmin) return true;
+    if (group.role === 'admin') return targetRole !== 'admin';
+    if (group.role === 'president') return ['viewer', 'payment_recorder'].includes(targetRole);
+    if (group.role === 'vice_president') return targetRole === 'viewer';
+    return false;
+  }
   const canViewAudit = [
     'admin',
     'president',
@@ -44,12 +56,18 @@ export async function renderGovernanceView(container, group) {
                 <label for="lead-role" class="block text-xs font-medium text-slate-600">System Role</label>
                 <select id="lead-role" name="role" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
                   <option value="">None (position only)</option>
-                  <option value="president">president</option>
-                  <option value="vice_president">vice_president</option>
-                  <option value="secretary">secretary</option>
-                  <option value="treasurer">treasurer</option>
-                  <option value="payment_recorder">payment_recorder</option>
-                  <option value="admin">admin</option>
+                  ${canAssignPresident ? '<option value="president">president</option>' : ''}
+                  ${
+                    !isVicePresidentOnly
+                      ? `
+                    <option value="vice_president">vice_president</option>
+                    <option value="secretary">secretary</option>
+                    <option value="treasurer">treasurer</option>
+                    <option value="payment_recorder">payment_recorder</option>
+                  `
+                      : ''
+                  }
+                  ${isPlatformAdmin ? '<option value="admin">admin</option>' : ''}
                   <option value="viewer">viewer</option>
                 </select>
               </div>
@@ -155,6 +173,7 @@ export async function renderGovernanceView(container, group) {
           roles: [a],
           stateCode: a.stateCode,
           fullName: a.fullName,
+          email: a.email || null,
           membershipStatus: a.membershipStatus || 'active',
           monthlyDuesExempt: null,
           startsOn: a.grantedAt,
@@ -169,6 +188,7 @@ export async function renderGovernanceView(container, group) {
           roles: adminsByMembership.get(a.membershipId) || [],
           stateCode: a.stateCode,
           fullName: a.fullName,
+          email: a.email || (adminsByMembership.get(a.membershipId)?.[0]?.email ?? null),
           membershipStatus: a.membershipStatus || 'active',
           monthlyDuesExempt: a.monthlyDuesExempt,
           startsOn: a.startsOn,
@@ -189,9 +209,7 @@ export async function renderGovernanceView(container, group) {
                 <tr>
                   <th scope="col" class="px-4 py-3">Position &amp; Role</th>
                   <th scope="col" class="px-4 py-3">Member</th>
-                  <th scope="col" class="px-4 py-3">Dues Exempt</th>
                   <th scope="col" class="px-4 py-3">Since</th>
-                  <th scope="col" class="px-4 py-3">Status</th>
                   <th scope="col" class="px-4 py-3">Action</th>
                 </tr>
               </thead>
@@ -209,7 +227,7 @@ export async function renderGovernanceView(container, group) {
                                 .map(
                                   (r) =>
                                     `<span class="inline-flex items-center gap-1 rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-800">${escapeHtml(r.role)}${
-                                      canManage
+                                      canManage && canRevokeRole(r.role)
                                         ? `<button type="button" data-admin-id="${escapeHtml(r.id)}" aria-label="Revoke ${escapeHtml(r.role)} role" title="Revoke role" class="revoke-admin-btn ml-0.5 text-rose-700 hover:text-rose-900">&times;</button>`
                                         : ''
                                     }</span>`
@@ -219,17 +237,24 @@ export async function renderGovernanceView(container, group) {
                         }
                       </div>
                     </td>
-                    <td class="px-4 py-3 whitespace-nowrap"><span class="font-semibold text-slate-900">${escapeHtml(row.stateCode)}</span><br><span class="text-xs text-slate-500">${escapeHtml(row.fullName || '—')}</span></td>
-                    <td class="px-4 py-3">${row.monthlyDuesExempt === null ? '—' : row.monthlyDuesExempt ? 'Yes' : 'No'}</td>
+                    <td class="px-4 py-3 whitespace-nowrap"><span class="font-semibold text-slate-900">${escapeHtml(row.stateCode)}</span><br><span class="text-xs text-slate-500">${escapeHtml(row.fullName || '—')}</span>${isPlatformAdmin && row.email ? `<br><span class="text-xs text-teal-700">${escapeHtml(row.email)}</span>` : ''}</td>
                     <td class="px-4 py-3 text-slate-600">${escapeHtml(formatDate(row.startsOn))}</td>
-                    <td class="px-4 py-3">${statusBadge(row.membershipStatus)}</td>
                     <td class="px-4 py-3 whitespace-nowrap">
                       ${
-                        canManage && row.kind === 'assignment'
+                        (canManage && row.kind === 'assignment') ||
+                        (isPlatformAdmin && (row.roles.length || row.email))
                           ? `
-                        <div class="flex items-center gap-3">
-                          <button type="button" data-lead-id="${escapeHtml(row.assignment.id)}" class="transfer-lead-btn text-xs font-semibold text-teal-700 hover:text-teal-800">Transfer</button>
-                          <button type="button" data-lead-id="${escapeHtml(row.assignment.id)}" class="end-lead-btn text-xs font-semibold text-amber-700 hover:text-amber-800">End Tenure</button>
+                        <div class="flex flex-wrap items-center gap-3">
+                          ${
+                            canManage && row.kind === 'assignment'
+                              ? `<button type="button" data-lead-id="${escapeHtml(row.assignment.id)}" class="transfer-lead-btn text-xs font-semibold text-teal-700 hover:text-teal-800">Transfer</button>`
+                              : ''
+                          }
+                          ${
+                            isPlatformAdmin && (row.roles.length || row.email)
+                              ? `<button type="button" data-membership-id="${escapeHtml(row.membershipId)}" class="fix-email-btn text-xs font-semibold text-slate-600 hover:text-slate-900">Fix Email</button>`
+                              : ''
+                          }
                         </div>
                       `
                           : '<span class="text-xs text-slate-400">—</span>'
@@ -252,20 +277,6 @@ export async function renderGovernanceView(container, group) {
         });
       });
 
-      leadershipBox.querySelectorAll('.end-lead-btn').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-          const today = new Date().toISOString().slice(0, 10);
-          try {
-            await api.endLeadership(group.groupId, btn.dataset.leadId, today);
-            showToast('Leadership tenure ended.');
-            auditPage = 1;
-            await Promise.all([loadLeadershipAndRoles(), loadAuditLogs()]);
-          } catch (error) {
-            showToast(error.message, 'error');
-          }
-        });
-      });
-
       leadershipBox.querySelectorAll('.revoke-admin-btn').forEach((btn) => {
         btn.addEventListener('click', async () => {
           try {
@@ -276,6 +287,13 @@ export async function renderGovernanceView(container, group) {
           } catch (error) {
             showToast(error.message, 'error');
           }
+        });
+      });
+
+      leadershipBox.querySelectorAll('.fix-email-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const row = unifiedRows.find((r) => r.membershipId === btn.dataset.membershipId);
+          if (row) openFixEmailDialog(row);
         });
       });
     } catch (error) {
@@ -401,9 +419,107 @@ export async function renderGovernanceView(container, group) {
     });
   }
 
+  function openFixEmailDialog(row) {
+    document.getElementById('fix-email-dialog')?.remove();
+
+    const dialog = document.createElement('dialog');
+    dialog.id = 'fix-email-dialog';
+    dialog.className =
+      'm-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border border-slate-200 bg-white p-6 text-slate-900 shadow-2xl';
+    dialog.innerHTML = `
+      <div class="flex items-start justify-between gap-3 border-b border-slate-200 pb-3">
+        <div>
+          <h3 class="text-base font-bold text-slate-900">Fix Login Email</h3>
+          <p class="text-xs text-slate-500">${escapeHtml(row.fullName)} (${escapeHtml(row.stateCode)})</p>
+        </div>
+        <button type="button" data-close-fix-email aria-label="Close" class="rounded-lg p-1 text-slate-500 hover:bg-slate-100">
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <form id="fix-email-form" class="mt-4 space-y-4">
+        ${
+          row.email
+            ? `<p class="text-xs text-slate-600">Current email: <strong class="text-slate-900">${escapeHtml(row.email)}</strong></p>`
+            : ''
+        }
+        <div>
+          <label for="fix-email-input" class="block text-xs font-medium text-slate-600">New Login Email *</label>
+          <input id="fix-email-input" name="email" type="email" required value="${escapeHtml(row.email || '')}" placeholder="correct@example.com" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+          <p class="mt-1 text-[11px] text-slate-500">Updates the email on this member's login and sends a fresh password setup link if they haven't signed in yet.</p>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-slate-200">
+          <button id="unlink-login-btn" type="button" class="rounded-lg border border-rose-300 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50">
+            Unlink Email
+          </button>
+          <div class="flex items-center gap-2">
+            <button type="button" data-close-fix-email class="rounded-lg border border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Cancel</button>
+            <button id="fix-email-submit-btn" type="submit" class="rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50">Save Email</button>
+          </div>
+        </div>
+      </form>
+    `;
+
+    document.body.appendChild(dialog);
+    const closeDialog = () => {
+      if (dialog.open) dialog.close();
+      dialog.remove();
+    };
+    dialog.querySelectorAll('[data-close-fix-email]').forEach((el) => {
+      el.addEventListener('click', closeDialog);
+    });
+    dialog.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      closeDialog();
+    });
+
+    const form = dialog.querySelector('#fix-email-form');
+    const submitBtn = dialog.querySelector('#fix-email-submit-btn');
+    const unlinkBtn = dialog.querySelector('#unlink-login-btn');
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Saving...';
+      const email = new FormData(form).get('email');
+      try {
+        const res = await api.updateMemberLoginEmail(group.groupId, row.membershipId, email);
+        showToast(res.message);
+        closeDialog();
+        auditPage = 1;
+        await Promise.all([loadLeadershipAndRoles(), loadAuditLogs()]);
+      } catch (error) {
+        showToast(error.message, 'error');
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Save Email';
+      }
+    });
+
+    unlinkBtn.addEventListener('click', async () => {
+      unlinkBtn.disabled = true;
+      unlinkBtn.textContent = 'Unlinking...';
+      try {
+        const res = await api.unlinkMemberLogin(group.groupId, row.membershipId);
+        showToast(res.message);
+        closeDialog();
+        auditPage = 1;
+        await Promise.all([loadLeadershipAndRoles(), loadAuditLogs()]);
+      } catch (error) {
+        showToast(error.message, 'error');
+        unlinkBtn.disabled = false;
+        unlinkBtn.textContent = 'Unlink Email';
+      }
+    });
+
+    dialog.showModal();
+  }
+
   function openTransferDialog(assignment) {
     document.getElementById('transfer-leadership-dialog')?.remove();
-    const candidates = activeGroupMembers.filter((m) => m.id !== assignment.membershipId);
+    const candidates = activeGroupMembers;
     const today = new Date().toISOString().slice(0, 10);
 
     const dialog = document.createElement('dialog');
@@ -435,7 +551,7 @@ export async function renderGovernanceView(container, group) {
             ${candidates
               .map(
                 (m) =>
-                  `<option value="${escapeHtml(m.id)}">${escapeHtml(m.members.state_code)} — ${escapeHtml(m.members.full_name)}</option>`
+                  `<option value="${escapeHtml(m.id)}">${escapeHtml(m.members.state_code)} — ${escapeHtml(m.members.full_name)}${m.id === assignment.membershipId ? ' (Current holder — resend invite)' : ''}</option>`
               )
               .join('')}
           </select>

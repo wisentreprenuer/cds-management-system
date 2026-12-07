@@ -7,6 +7,8 @@ import {
   grantGroupAdminRole,
   revokeGroupAdminRole,
   getGroupAuditLogs,
+  updateMemberLoginEmail,
+  unlinkMemberLogin,
 } from '../services/governanceService.js';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -30,7 +32,9 @@ function isValidIsoDate(dateString) {
 
 export async function getLeadershipController(req, res, next) {
   try {
-    const data = await getLeadershipAssignments(req.params.groupId);
+    const data = await getLeadershipAssignments(req.params.groupId, {
+      includeEmails: Boolean(req.groupAdmin?.isPlatformAdmin),
+    });
     return res.status(200).json({
       status: 'success',
       message: 'Leadership assignments retrieved successfully.',
@@ -102,6 +106,7 @@ export async function assignLeadershipController(req, res, next) {
       password,
       actorId: req.user.id,
       actorRole: req.groupAdmin.role,
+      actorIsPlatformAdmin: Boolean(req.groupAdmin?.isPlatformAdmin),
     });
 
     return res.status(201).json({
@@ -207,7 +212,9 @@ export async function transferLeadershipController(req, res, next) {
 
 export async function getGroupAdminsController(req, res, next) {
   try {
-    const admins = await getGroupAdmins(req.params.groupId);
+    const admins = await getGroupAdmins(req.params.groupId, {
+      includeEmails: Boolean(req.groupAdmin?.isPlatformAdmin),
+    });
     return res.status(200).json({
       status: 'success',
       message: 'Group administrators retrieved successfully.',
@@ -245,6 +252,7 @@ export async function grantGroupAdminController(req, res, next) {
       password,
       actorId: req.user.id,
       actorRole: req.groupAdmin.role,
+      actorIsPlatformAdmin: Boolean(req.groupAdmin?.isPlatformAdmin),
     });
 
     return res.status(201).json({
@@ -275,6 +283,7 @@ export async function revokeGroupAdminController(req, res, next) {
       adminId,
       actorId: req.user.id,
       actorRole: req.groupAdmin.role,
+      actorIsPlatformAdmin: Boolean(req.groupAdmin?.isPlatformAdmin),
     });
 
     return res.status(200).json({
@@ -317,6 +326,64 @@ export async function getGroupAuditLogsController(req, res, next) {
     return res.status(200).json({
       status: 'success',
       message: 'Audit logs retrieved successfully.',
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function updateMemberLoginEmailController(req, res, next) {
+  try {
+    const { groupId, membershipId } = req.params;
+    const { email } = req.body;
+
+    if (!UUID_REGEX.test(membershipId)) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'A valid membershipId UUID is required.',
+      });
+    }
+
+    const result = await updateMemberLoginEmail({
+      groupId,
+      membershipId,
+      email,
+      actorId: req.user.id,
+    });
+
+    return res.status(200).json({
+      status: 'success',
+      message: result.setupEmailSent
+        ? `Login email updated to ${result.email} and password setup link sent.`
+        : `Login email updated to ${result.email}.`,
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function unlinkMemberLoginController(req, res, next) {
+  try {
+    const { groupId, membershipId } = req.params;
+
+    if (!UUID_REGEX.test(membershipId)) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'A valid membershipId UUID is required.',
+      });
+    }
+
+    const result = await unlinkMemberLogin({
+      groupId,
+      membershipId,
+      actorId: req.user.id,
+    });
+
+    return res.status(200).json({
+      status: 'success',
+      message: 'Login account unlinked from member.',
       data: result,
     });
   } catch (error) {
