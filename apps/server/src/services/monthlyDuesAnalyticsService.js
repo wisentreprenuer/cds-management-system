@@ -209,6 +209,16 @@ export async function getMonthlyDuesAnalytics({ groupId, month, status, page = 1
 
 export async function getGroupDashboardSummary({ groupId, month }) {
   const targetMonth = month || new Date().toISOString().slice(0, 7);
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(targetMonth)) {
+    throw new Error('Month must use the YYYY-MM format.');
+  }
+  const [yearStr, monthStr] = targetMonth.split('-');
+  const yearNum = Number(yearStr);
+  const monthNum = Number(monthStr);
+  const nextYear = monthNum === 12 ? yearNum + 1 : yearNum;
+  const nextMonth = monthNum === 12 ? 1 : monthNum + 1;
+  const monthStart = `${targetMonth}-01T00:00:00.000Z`;
+  const nextMonthStart = `${nextYear}-${String(nextMonth).padStart(2, '0')}-01T00:00:00.000Z`;
 
   const [
     { count: activeMembersCount, error: activeMembersError },
@@ -255,8 +265,9 @@ export async function getGroupDashboardSummary({ groupId, month }) {
         `
       )
       .eq('memberships.cds_group_id', groupId)
-      .order('received_at', { ascending: false })
-      .limit(5),
+      .gte('received_at', monthStart)
+      .lt('received_at', nextMonthStart)
+      .order('received_at', { ascending: false }),
   ]);
 
   if (activeMembersError) throw activeMembersError;

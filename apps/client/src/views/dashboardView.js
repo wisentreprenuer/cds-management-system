@@ -7,22 +7,33 @@ export async function renderDashboardView(container, group) {
   const canManageMembers = ['admin', 'president', 'vice_president', 'secretary'].includes(
     group.role
   );
-  container.innerHTML = renderLoading('Loading dashboard summary...', 'dashboard');
+  let selectedMonth = new Date().toISOString().slice(0, 7);
 
-  try {
-    const res = await api.getDashboard(group.groupId);
-    const data = res.data;
-    const monthly = data.monthlyPerformance.financials;
-    const overall = data.overallFinancials;
-    const monthLabel = formatMonthLabel(data.currentMonth, 'long');
+  async function loadDashboard() {
+    container.innerHTML = renderLoading('Loading dashboard summary...', 'dashboard');
 
-    container.innerHTML = `
-      <div class="space-y-6">
-        <div class="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h2 class="text-xl font-bold text-slate-900">Dashboard</h2>
-            <p class="text-sm text-slate-600">Current month: ${escapeHtml(monthLabel)}</p>
-          </div>
+    try {
+      const res = await api.getDashboard(group.groupId, selectedMonth);
+      const data = res.data;
+      const monthly = data.monthlyPerformance.financials;
+      const overall = data.overallFinancials;
+      const monthLabel = formatMonthLabel(data.currentMonth, 'long');
+
+      container.innerHTML = `
+        <div class="space-y-6">
+          <div class="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 class="text-xl font-bold text-slate-900">Dashboard</h2>
+              <div class="mt-1 flex items-center gap-2">
+                <label for="dashboard-month-input" class="text-xs font-medium text-slate-600">Month:</label>
+                <input
+                  id="dashboard-month-input"
+                  type="month"
+                  value="${escapeHtml(selectedMonth)}"
+                  class="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-800"
+                />
+              </div>
+            </div>
           <div class="flex flex-wrap gap-2">
             ${
               canRecordPayment
@@ -42,12 +53,12 @@ export async function renderDashboardView(container, group) {
 
         <div class="rounded-xl border border-slate-200 bg-white shadow-xs">
           <div class="flex items-center justify-between border-b border-slate-200 px-6 py-4">
-            <h3 class="text-base font-semibold text-slate-900">Recent Payment Activity</h3>
+            <h3 class="text-base font-semibold text-slate-900">Payments in ${escapeHtml(monthLabel)}</h3>
             <a href="#/payments" class="text-sm font-medium text-teal-700 hover:text-teal-800">View all</a>
           </div>
           ${
             data.recentPayments.length === 0
-              ? `<div class="p-6">${renderEmpty('No payments recorded yet.')}</div>`
+              ? `<div class="p-6">${renderEmpty(`No payments recorded in ${monthLabel}.`)}</div>`
               : `
                 <div tabindex="0" role="region" aria-label="Recent payments" class="table-wrapper">
                   <table class="min-w-full divide-y divide-slate-200 text-left text-sm">
@@ -89,16 +100,26 @@ export async function renderDashboardView(container, group) {
       </div>
     `;
 
-    container.querySelectorAll('.view-payment-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        btn.disabled = true;
-        btn.classList.remove('bg-teal-50', 'text-teal-800');
-        btn.classList.add('bg-teal-700', 'text-white');
-        btn.textContent = 'Opening...';
-        window.location.hash = `#/payments/${btn.dataset.paymentId}`;
+      container.querySelector('#dashboard-month-input')?.addEventListener('change', (e) => {
+        const nextMonth = e.target.value;
+        if (!nextMonth) return;
+        selectedMonth = nextMonth;
+        loadDashboard();
       });
-    });
-  } catch (error) {
-    container.innerHTML = renderError(error.message);
+
+      container.querySelectorAll('.view-payment-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          btn.disabled = true;
+          btn.classList.remove('bg-teal-50', 'text-teal-800');
+          btn.classList.add('bg-teal-700', 'text-white');
+          btn.textContent = 'Opening...';
+          window.location.hash = `#/payments/${btn.dataset.paymentId}`;
+        });
+      });
+    } catch (error) {
+      container.innerHTML = renderError(error.message);
+    }
   }
+
+  await loadDashboard();
 }
