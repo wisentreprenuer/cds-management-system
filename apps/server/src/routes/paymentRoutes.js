@@ -19,6 +19,7 @@ import {
 import {
   getMonthlyDuesAnalyticsController,
   getGroupDashboardSummaryController,
+  getMonthlyDuesPerformanceController,
 } from '../controllers/monthlyDuesAnalyticsController.js';
 
 import {
@@ -69,6 +70,13 @@ router.get(
   authenticateUser,
   authorizeGroupRole('admin', 'president', 'vice_president', 'secretary', 'treasurer', 'payment_recorder', 'viewer'),
   getFinancialSummary
+);
+
+router.get(
+  '/groups/:groupId/analytics/monthly-dues/performance',
+  authenticateUser,
+  authorizeGroupRole('admin', 'president', 'vice_president', 'secretary', 'treasurer', 'payment_recorder', 'viewer'),
+  getMonthlyDuesPerformanceController
 );
 
 router.get(

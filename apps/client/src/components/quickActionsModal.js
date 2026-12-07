@@ -1,5 +1,13 @@
 import { api } from '../api/client.js';
-import { escapeHtml, formatDate, formatMonthLabel, formatNaira } from '../utils/format.js';
+import {
+  attachAutoCapitalize,
+  escapeHtml,
+  formatDate,
+  formatMonthLabel,
+  formatNaira,
+  normalizeCallUpNumber,
+  normalizeFullName,
+} from '../utils/format.js';
 import { showToast } from './ui.js';
 
 function attachLightDismiss(dialog) {
@@ -539,6 +547,9 @@ export function openQuickMemberModal(group, onSuccess) {
     `
   );
 
+  attachAutoCapitalize(dialog.querySelector('#qm-state'), 'upper');
+  attachAutoCapitalize(dialog.querySelector('#qm-callup'), 'upper');
+  attachAutoCapitalize(dialog.querySelector('#qm-name'), 'words');
   dialog.querySelector('[data-cancel-qm]').addEventListener('click', () => dialog.close());
   dialog.querySelector('#qm-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -548,9 +559,9 @@ export function openQuickMemberModal(group, onSuccess) {
     btn.textContent = 'Registering...';
     try {
       await api.registerMember(group.groupId, {
-        stateCode: fd.get('stateCode'),
-        callUpNumber: fd.get('callUpNumber'),
-        fullName: fd.get('fullName'),
+        stateCode: normalizeCallUpNumber(String(fd.get('stateCode') || '')),
+        callUpNumber: normalizeCallUpNumber(String(fd.get('callUpNumber') || '')),
+        fullName: normalizeFullName(String(fd.get('fullName') || '')),
         phoneNumber: fd.get('phoneNumber'),
         joinedOn: fd.get('joinedOn'),
         serviceEndDate: fd.get('serviceEndDate'),

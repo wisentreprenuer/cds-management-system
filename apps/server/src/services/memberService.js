@@ -1,5 +1,6 @@
 import { supabase } from '../config/supabase.js';
 import { fromKobo, toKobo } from '../utils/money.js';
+import { normalizeCallUpNumber, normalizeFullName } from '../utils/format.js';
 import { generateMemberAdvanceMonth } from './monthlyDueService.js';
 
 /**
@@ -57,11 +58,11 @@ export async function registerMember({
   await ensureMonthlyRateCoversJoinedDate(groupId, joinedOn);
 
   const { data, error } = await supabase.rpc('register_cds_member', {
-    p_state_code: stateCode,
-    p_call_up_number: callUpNumber,
+    p_state_code: typeof stateCode === 'string' ? stateCode.trim().toUpperCase() : stateCode,
+    p_call_up_number: normalizeCallUpNumber(callUpNumber),
     p_registration_number: null,
-    p_full_name: fullName,
-    p_phone_number: phoneNumber,
+    p_full_name: normalizeFullName(fullName),
+    p_phone_number: typeof phoneNumber === 'string' ? phoneNumber.trim() : phoneNumber,
     p_group_id: groupId,
     p_joined_on: joinedOn,
     p_service_end_date: serviceEndDate,
@@ -167,10 +168,10 @@ export async function updateMemberDetails({
     memberUpdates.state_code = stateCode.trim().toUpperCase();
   }
   if (typeof callUpNumber === 'string' && callUpNumber.trim()) {
-    memberUpdates.call_up_number = callUpNumber.trim().toUpperCase();
+    memberUpdates.call_up_number = normalizeCallUpNumber(callUpNumber);
   }
   if (typeof fullName === 'string' && fullName.trim()) {
-    memberUpdates.full_name = fullName.trim();
+    memberUpdates.full_name = normalizeFullName(fullName);
   }
   if (phoneNumber !== undefined) {
     memberUpdates.phone_number =
@@ -432,4 +433,75 @@ export async function clearMember({ groupId, membershipId, actorId }) {
   }
 
   return updated;
+}
+
+export async function waiveMemberObligations({ groupId, membershipId, obligationIds, actorId }) {
+  const uniqueIds = [...new Set((obligationIds || []).filter((id) => typeof id === 'string' && id.trim()))];
+  if (uniqueIds.length === 0) {
+    const err = new Error('Select at least one unpaid obligation to waive.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const { data: membership, error: memberError } = await supabase
+    .from('memberships')
+    .select('id, cds_group_id')
+    .eq('id', membershipId)
+    .eq('cds_group_id', groupId)
+    .maybeSingle();
+
+  if (memberError) throw memberError;
+  if (!membership) {
+    const err = new Error('Membership not found in this CDS group.');
+    err.statusCode = 404;
+    throw err;
+  }
+
+  const { data: obligations, error: obError } = await supabase
+    .from('payment_obligations')
+    .select('id, amount_due, amount_waived, payment_allocations(amount_allocated)')
+    .eq('membership_id', membershipId)
+    .in('id', uniqueIds);
+
+  if (obError) throw obError;
+
+  const waivedIds = [];
+  for (const ob of obligations || []) {
+    const dueKobo = toKobo(ob.amount_due, 'Obligation amount');
+    const paidKobo = (ob.payment_allocations || []).reduce(
+      (sum, a) => sum + toKobo(a.amount_allocated ?? 0, 'Allocated amount'),
+      0n
+    );
+    const currentWaivedKobo = toKobo(ob.amount_waived ?? 0, 'Waived amount');
+    const targetWaivedKobo = dueKobo > paidKobo ? dueKobo - paidKobo : 0n;
+
+    if (targetWaivedKobo > currentWaivedKobo) {
+      const { error: updateError } = await supabase
+        .from('payment_obligations')
+        .update({ amount_waived: fromKobo(targetWaivedKobo) })
+        .eq('id', ob.id);
+
+      if (updateError) throw updateError;
+      waivedIds.push(ob.id);
+    }
+  }
+
+  if (waivedIds.length > 0 && actorId) {
+    const { error: auditError } = await supabase.from('audit_logs').insert({
+      cds_group_id: groupId,
+      actor_id: actorId,
+      action: 'obligations_waived',
+      entity_type: 'membership',
+      entity_id: membershipId,
+      new_values: { obligation_ids: waivedIds },
+    });
+    if (auditError) {
+      console.error('Failed to write audit log for waived obligations:', auditError.message);
+    }
+  }
+
+  return {
+    waivedCount: waivedIds.length,
+    obligationIds: waivedIds,
+  };
 }

@@ -15,7 +15,7 @@ export function renderPublicLookupView(container, { embedded = false } = {}) {
     container.innerHTML = `
       <div class="space-y-6">
         <div>
-          <h2 class="text-xl font-bold text-slate-900">Check My Report</h2>
+          <h2 class="text-xl font-bold text-slate-900">Check Report</h2>
           <p class="text-sm text-slate-600">Look up a Corp Member's monthly and custom CDS dues report using their State Code and the last 4 digits of their Call-up Number.</p>
         </div>
 
@@ -191,7 +191,7 @@ export function renderPublicLookupView(container, { embedded = false } = {}) {
 
       const positionsLabel =
         Array.isArray(member.positionsHeld) && member.positionsHeld.length > 0
-          ? [...new Set(member.positionsHeld.map((p) => p.position))].join(', ')
+          ? member.positionsHeld[0].position
           : 'None';
 
       resultBox.innerHTML = `
@@ -210,7 +210,7 @@ export function renderPublicLookupView(container, { embedded = false } = {}) {
             <div class="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-xs text-slate-600">
               <span>CDS Group: <strong class="text-slate-900">${escapeHtml(member.cdsGroupName || '—')}</strong></span>
               <span>Local Government: <strong class="text-slate-900">${escapeHtml(member.lgaName || '—')}</strong></span>
-              <span>Positions Held: <strong class="text-slate-900">${escapeHtml(positionsLabel)}</strong></span>
+              <span>Position Held: <strong class="text-slate-900">${escapeHtml(positionsLabel)}</strong></span>
               ${member.leftOn ? `<span>Left: <strong class="text-slate-900">${escapeHtml(formatDate(member.leftOn))}</strong></span>` : ''}
             </div>
           </div>

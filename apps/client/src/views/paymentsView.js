@@ -24,6 +24,16 @@ export async function renderPaymentsView(container, group) {
           <h2 class="text-xl font-bold text-slate-900">Payment Management</h2>
           <p class="text-xs text-slate-600">Record full payments for monthly or custom dues.</p>
         </div>
+        ${
+          canRecord
+            ? `<a href="#/ai-assist" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors">
+                <svg class="h-4 w-4 text-teal-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                </svg>
+                AI Assist
+              </a>`
+            : ''
+        }
       </div>
 
       ${
@@ -40,7 +50,7 @@ export async function renderPaymentsView(container, group) {
               <input id="pay-state-code" name="stateCode" type="search" list="pay-members-datalist" required autocorrect="off" autocapitalize="characters" placeholder="Search state code or name..." class="block w-full sm:w-[30%] rounded-lg border border-slate-300 px-3 py-1.5 text-sm" />
               <datalist id="pay-members-datalist"></datalist>
               <button id="load-obligations-btn" type="button" class="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-60">
-                <svg id="load-dues-icon" class="h-3.5 w-3.5 text-teal-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <svg id="load-dues-icon" class="h-3.5 w-3.5 shrink-0 origin-center text-teal-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
                 </svg>
                 <span id="load-dues-label">Load Dues</span>
@@ -445,11 +455,16 @@ export async function renderPaymentsView(container, group) {
     monthPickerInput?.addEventListener('change', renderFilteredObligations);
     customSelectInput?.addEventListener('change', renderFilteredObligations);
 
+    const isMobileDevice = () =>
+      window.matchMedia('(max-width: 767px)').matches ||
+      window.matchMedia('(pointer: coarse)').matches;
+
     let stateLookupTimer = null;
     stateCodeInput.addEventListener('input', () => {
       verifiedMemberCode = null;
       if (memberStatusEl) memberStatusEl.innerHTML = '';
       clearTimeout(stateLookupTimer);
+      if (isMobileDevice()) return;
       const val = stateCodeInput.value.trim();
       if (val.length >= 4) {
         stateLookupTimer = setTimeout(() => {
@@ -460,6 +475,7 @@ export async function renderPaymentsView(container, group) {
 
     stateCodeInput.addEventListener('blur', () => {
       clearTimeout(stateLookupTimer);
+      if (isMobileDevice()) return;
       if (
         stateCodeInput.value.trim() &&
         verifiedMemberCode !== stateCodeInput.value.trim().toUpperCase()

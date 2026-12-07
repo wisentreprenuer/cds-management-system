@@ -1,6 +1,7 @@
 import {
   getMonthlyDuesAnalytics,
   getGroupDashboardSummary,
+  getMonthlyDuesPerformance,
 } from '../services/monthlyDuesAnalyticsService.js';
 
 export async function getMonthlyDuesAnalyticsController(req, res) {
@@ -49,6 +50,21 @@ export async function getGroupDashboardSummaryController(req, res, next) {
       status: 'success',
       message: 'Group dashboard summary retrieved successfully.',
       data: summary,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getMonthlyDuesPerformanceController(req, res, next) {
+  try {
+    const { groupId } = req.params;
+    const performance = await getMonthlyDuesPerformance({ groupId });
+
+    return res.status(200).json({
+      status: 'success',
+      message: 'Monthly dues performance retrieved successfully.',
+      data: performance,
     });
   } catch (error) {
     next(error);

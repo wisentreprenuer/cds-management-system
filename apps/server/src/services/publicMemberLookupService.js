@@ -67,12 +67,26 @@ export async function findMemberForPublicLookup({ stateCode, lastFourDigits }) {
 
   if (leadershipError) throw leadershipError;
 
-  const positionsHeld = (leadershipRows || []).map((row) => ({
-    position: row.position,
-    startsOn: row.starts_on,
-    endsOn: row.ends_on,
-    isCurrent: row.ends_on === null,
-  }));
+  const sortedLeadership = [...(leadershipRows || [])].sort((a, b) => {
+    if ((a.ends_on === null) !== (b.ends_on === null)) {
+      return a.ends_on === null ? -1 : 1;
+    }
+    const endCmp = String(b.ends_on || '').localeCompare(String(a.ends_on || ''));
+    if (endCmp !== 0) return endCmp;
+    return String(b.starts_on || '').localeCompare(String(a.starts_on || ''));
+  });
+
+  const latestLeadership = sortedLeadership[0] || null;
+  const positionsHeld = latestLeadership
+    ? [
+        {
+          position: latestLeadership.position,
+          startsOn: latestLeadership.starts_on,
+          endsOn: latestLeadership.ends_on,
+          isCurrent: latestLeadership.ends_on === null,
+        },
+      ]
+    : [];
 
   // 4. Retrieve obligations for the selected membership.
   const { data: obligations, error: obligationError } = await supabase

@@ -279,7 +279,7 @@ const NAV_ITEMS = [
   { route: '#/reports', label: 'Reports', icon: 'reports' },
   { route: '#/governance', label: 'Leadership & Admin', icon: 'governance' },
   { route: '#/platform', label: 'Platform Admin', icon: 'platform', platformAdminOnly: true },
-  { route: '#/lookup', label: 'Check my report', icon: 'lookup' },
+  { route: '#/lookup', label: 'Check Report', icon: 'lookup' },
 ];
 
 function getRoute() {

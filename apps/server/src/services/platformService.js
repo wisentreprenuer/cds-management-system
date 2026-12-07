@@ -1,5 +1,6 @@
 import { supabase } from '../config/supabase.js';
 import { toKobo, fromKobo } from '../utils/money.js';
+import { normalizeCallUpNumber, normalizeFullName } from '../utils/format.js';
 
 export async function listAllCdsGroups() {
   const { data: groups, error } = await supabase
@@ -148,13 +149,15 @@ export async function onboardCdsGroup({
 
   if (owner && owner.email) {
     const normalizedEmail = owner.email.trim().toLowerCase();
+    const normalizedOwnerName = normalizeFullName(owner.fullName);
+    const normalizedOwnerCallUp = normalizeCallUpNumber(owner.callUpNumber);
 
     const { data: authData, error: authError } = await supabase.auth.admin.createUser({
       email: normalizedEmail,
       password: owner.password,
       email_confirm: true,
       user_metadata: {
-        full_name: owner.fullName.trim(),
+        full_name: normalizedOwnerName,
       },
     });
 
@@ -169,9 +172,9 @@ export async function onboardCdsGroup({
 
     const { error: memberRpcError } = await supabase.rpc('register_cds_member', {
       p_state_code: owner.stateCode.trim().toUpperCase(),
-      p_call_up_number: owner.callUpNumber.trim().toUpperCase(),
+      p_call_up_number: normalizedOwnerCallUp,
       p_registration_number: null,
-      p_full_name: owner.fullName.trim(),
+      p_full_name: normalizedOwnerName,
       p_phone_number: owner.phoneNumber.trim(),
       p_group_id: group.id,
       p_joined_on: owner.joinedOn,
@@ -207,7 +210,7 @@ export async function onboardCdsGroup({
     const { error: profileError } = await supabase.from('profiles').insert({
       id: authData.user.id,
       member_id: memberRow.id,
-      full_name: owner.fullName.trim(),
+      full_name: normalizedOwnerName,
       is_platform_admin: false,
     });
 
@@ -259,7 +262,7 @@ export async function onboardCdsGroup({
       userId: authData.user.id,
       email: normalizedEmail,
       stateCode: owner.stateCode.trim().toUpperCase(),
-      fullName: owner.fullName.trim(),
+      fullName: normalizedOwnerName,
       position: leaderPosition,
       monthlyDuesExempt: isExempt,
       role: 'president',

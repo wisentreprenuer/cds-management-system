@@ -3,6 +3,7 @@ import {
   relocateMember,
   updateMemberDetails,
   clearMember,
+  waiveMemberObligations,
 } from '../services/memberService.js';
 
 function isValidIsoDate(dateString) {
@@ -202,6 +203,35 @@ export async function clearMemberController(req, res, next) {
     return res.status(200).json({
       status: 'success',
       message: 'Member cleared for passing out successfully.',
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function waiveMemberObligationsController(req, res, next) {
+  try {
+    const { groupId, membershipId } = req.params;
+    const { obligationIds } = req.body;
+
+    if (!Array.isArray(obligationIds) || obligationIds.length === 0) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'obligationIds must be a non-empty array.',
+      });
+    }
+
+    const result = await waiveMemberObligations({
+      groupId,
+      membershipId,
+      obligationIds,
+      actorId: req.user.id,
+    });
+
+    return res.status(200).json({
+      status: 'success',
+      message: `Waived ${result.waivedCount} obligation(s) successfully.`,
       data: result,
     });
   } catch (error) {

@@ -325,3 +325,113 @@ export async function getGroupDashboardSummary({ groupId, month }) {
     })),
   };
 }
+
+export async function getMonthlyDuesPerformance({ groupId }) {
+  if (!groupId) {
+    throw new Error('Group ID is required.');
+  }
+
+  const { data: obligations, error: obligationError } = await supabase
+    .from('payment_obligations')
+    .select(
+      `
+        id,
+        billing_period,
+        amount_due,
+        amount_waived,
+        dues!inner (
+          due_type
+        ),
+        memberships!inner (
+          cds_group_id
+        )
+      `
+    )
+    .eq('dues.due_type', 'monthly')
+    .eq('memberships.cds_group_id', groupId);
+
+  if (obligationError) throw obligationError;
+
+  const obligationIds = (obligations || []).map((item) => item.id);
+  const paidByObligation = new Map();
+
+  if (obligationIds.length > 0) {
+    const { data: allocations, error: allocationError } = await supabase
+      .from('payment_allocations')
+      .select('obligation_id, amount_allocated')
+      .in('obligation_id', obligationIds);
+
+    if (allocationError) throw allocationError;
+
+    for (const alloc of allocations || []) {
+      const prev = paidByObligation.get(alloc.obligation_id) ?? 0n;
+      paidByObligation.set(alloc.obligation_id, prev + toKobo(alloc.amount_allocated));
+    }
+  }
+
+  const byPeriod = new Map();
+
+  for (const obligation of obligations || []) {
+    const period = obligation.billing_period;
+    if (!period) continue;
+
+    if (!byPeriod.has(period)) {
+      byPeriod.set(period, {
+        billingPeriod: period,
+        assignedMembers: 0,
+        paidMembers: 0,
+        waivedMembers: 0,
+        unpaidMembers: 0,
+        expectedKobo: 0n,
+        waivedKobo: 0n,
+        collectedKobo: 0n,
+      });
+    }
+
+    const bucket = byPeriod.get(period);
+    const dueKobo = toKobo(obligation.amount_due);
+    const waivedKobo = toKobo(obligation.amount_waived ?? 0);
+    const paidKobo = paidByObligation.get(obligation.id) ?? 0n;
+    const outstandingKobo = dueKobo - paidKobo - waivedKobo;
+
+    bucket.assignedMembers += 1;
+    bucket.expectedKobo += dueKobo;
+    bucket.waivedKobo += waivedKobo;
+    bucket.collectedKobo += paidKobo;
+
+    if (outstandingKobo <= 0n) {
+      if (paidKobo === 0n) {
+        bucket.waivedMembers += 1;
+      } else {
+        bucket.paidMembers += 1;
+      }
+    } else {
+      bucket.unpaidMembers += 1;
+    }
+  }
+
+  return [...byPeriod.values()]
+    .sort((a, b) => b.billingPeriod.localeCompare(a.billingPeriod))
+    .map((bucket) => {
+      const netExpectedKobo = bucket.expectedKobo - bucket.waivedKobo;
+      const outstandingKobo = netExpectedKobo - bucket.collectedKobo;
+      const collectionRate =
+        netExpectedKobo <= 0n
+          ? 0
+          : Number((bucket.collectedKobo * 10000n) / netExpectedKobo) / 100;
+
+      return {
+        billingPeriod: bucket.billingPeriod,
+        month: bucket.billingPeriod.slice(0, 7),
+        assignedMembers: bucket.assignedMembers,
+        paidMembers: bucket.paidMembers,
+        waivedMembers: bucket.waivedMembers,
+        unpaidMembers: bucket.unpaidMembers,
+        totalAmountDue: fromKobo(bucket.expectedKobo),
+        totalAmountWaived: fromKobo(bucket.waivedKobo),
+        totalAmountCollected: fromKobo(bucket.collectedKobo),
+        totalOutstanding: fromKobo(outstandingKobo < 0n ? 0n : outstandingKobo),
+        collectionRate,
+      };
+    });
+}

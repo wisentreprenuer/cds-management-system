@@ -1,5 +1,13 @@
 import { api } from '../api/client.js';
-import { escapeHtml, formatDate, formatNaira, statusBadge } from '../utils/format.js';
+import {
+  attachAutoCapitalize,
+  escapeHtml,
+  formatDate,
+  formatNaira,
+  normalizeCallUpNumber,
+  normalizeFullName,
+  statusBadge,
+} from '../utils/format.js';
 import { renderEmpty, renderError, renderLoading, showToast } from '../components/ui.js';
 
 export async function renderMembersView(container, group) {
@@ -25,7 +33,15 @@ export async function renderMembersView(container, group) {
         </div>
         ${
           canEdit
-            ? `<button id="toggle-register-btn" type="button" class="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800">+ Register Member</button>`
+            ? `<div class="flex flex-wrap items-center gap-2">
+                <a href="#/ai-assist" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors">
+                  <svg class="h-4 w-4 text-teal-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                  </svg>
+                  AI Assist
+                </a>
+                <button id="toggle-register-btn" type="button" class="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800">+ Register Member</button>
+              </div>`
             : ''
         }
       </div>
@@ -96,9 +112,17 @@ export async function renderMembersView(container, group) {
                 <option value="withdrawn">Withdrawn</option>
               </select>
             </div>
-            <button type="submit" class="rounded-lg bg-slate-800 px-4 py-2 text-sm font-medium text-white hover:bg-slate-900">Search</button>
+            <button id="member-search-btn" type="submit" class="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 shadow-xs transition-colors">
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <circle cx="11" cy="11" r="8" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="m21 21-4.3-4.3" />
+              </svg>
+              Search
+            </button>
           </form>
         </search>
+
+        <div id="member-statement-result"></div>
 
         <div id="members-table-container"></div>
       </div>
@@ -126,9 +150,71 @@ export async function renderMembersView(container, group) {
   const clearancePanel = container.querySelector('#clearance-panel');
   const tableContainer = container.querySelector('#members-table-container');
   const clearanceContainer = container.querySelector('#clearance-table-container');
+  const stmtResult = container.querySelector('#member-statement-result');
+  const memberSearchInput = container.querySelector('#member-search');
+
+  const isMobileDevice = () =>
+    window.matchMedia('(max-width: 767px)').matches ||
+    window.matchMedia('(pointer: coarse)').matches;
+
+  async function checkMemberOwing(code) {
+    const trimmed = String(code || '').trim();
+    if (!trimmed) {
+      stmtResult.innerHTML = '';
+      return;
+    }
+    stmtResult.innerHTML = renderLoading('Checking member balance...');
+    try {
+      const res = await api.getMemberFinancialSummary(group.groupId, trimmed);
+      const { member, obligations } = res.data;
+      const unpaid = (obligations || []).filter((o) => Number(o.outstandingBalance) > 0);
+      const totalOutstanding = unpaid.reduce(
+        (sum, o) => sum + Number(o.outstandingBalance || 0),
+        0
+      );
+
+      stmtResult.innerHTML = `
+        <div class="rounded-xl border ${totalOutstanding > 0 ? 'border-rose-200 bg-rose-50/70' : 'border-emerald-200 bg-emerald-50/70'} p-4 flex flex-wrap items-center justify-between gap-3">
+          <div class="space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-bold text-slate-900">${escapeHtml(member.stateCode)}</span>
+              ${member.fullName ? `<span class="text-sm text-slate-600">${escapeHtml(member.fullName)}</span>` : ''}
+              ${statusBadge(member.membershipStatus)}
+            </div>
+            <p class="text-xs ${totalOutstanding > 0 ? 'text-rose-800' : 'text-emerald-800'}">
+              ${
+                totalOutstanding > 0
+                  ? `Owing ${unpaid.length} unpaid due(s).`
+                  : 'All dues are settled — no outstanding balance.'
+              }
+            </p>
+          </div>
+          <div class="flex items-center gap-4">
+            <div class="text-right">
+              <p class="text-[11px] font-semibold uppercase tracking-wide ${totalOutstanding > 0 ? 'text-rose-700' : 'text-emerald-700'}">
+                ${totalOutstanding > 0 ? 'Owing' : 'Not Owing'}
+              </p>
+              <p class="text-xl font-extrabold ${totalOutstanding > 0 ? 'text-rose-700' : 'text-emerald-700'}">
+                ${escapeHtml(formatNaira(totalOutstanding))}
+              </p>
+            </div>
+            <button id="close-statement-result-btn" type="button" class="text-xs font-medium text-slate-500 hover:text-slate-800">Close</button>
+          </div>
+        </div>
+      `;
+      stmtResult.querySelector('#close-statement-result-btn')?.addEventListener('click', () => {
+        stmtResult.innerHTML = '';
+      });
+    } catch (error) {
+      stmtResult.innerHTML = renderError(error.message);
+    }
+  }
 
   if (canEdit) {
     const regForm = container.querySelector('#register-member-form');
+    attachAutoCapitalize(regForm.querySelector('#reg-state-code'), 'upper');
+    attachAutoCapitalize(regForm.querySelector('#reg-callup'), 'upper');
+    attachAutoCapitalize(regForm.querySelector('#reg-fullname'), 'words');
     container.querySelector('#toggle-register-btn').addEventListener('click', () => {
       regForm.classList.toggle('hidden');
     });
@@ -143,9 +229,9 @@ export async function renderMembersView(container, group) {
       const fd = new FormData(regForm);
       try {
         await api.registerMember(group.groupId, {
-          stateCode: fd.get('stateCode'),
-          callUpNumber: fd.get('callUpNumber'),
-          fullName: fd.get('fullName'),
+          stateCode: normalizeCallUpNumber(String(fd.get('stateCode') || '')),
+          callUpNumber: normalizeCallUpNumber(String(fd.get('callUpNumber') || '')),
+          fullName: normalizeFullName(String(fd.get('fullName') || '')),
           phoneNumber: fd.get('phoneNumber'),
           joinedOn: fd.get('joinedOn'),
           serviceEndDate: fd.get('serviceEndDate'),
@@ -172,14 +258,16 @@ export async function renderMembersView(container, group) {
 
   container.querySelector('#member-filter-form').addEventListener('submit', async (e) => {
     e.preventDefault();
+    clearTimeout(memberSearchTimer);
     await applyMemberFilters();
   });
 
   container.querySelector('#member-status').addEventListener('change', applyMemberFilters);
 
   let memberSearchTimer = null;
-  container.querySelector('#member-search').addEventListener('input', () => {
+  memberSearchInput.addEventListener('input', () => {
     clearTimeout(memberSearchTimer);
+    if (isMobileDevice()) return;
     memberSearchTimer = setTimeout(applyMemberFilters, 300);
   });
 
@@ -188,6 +276,18 @@ export async function renderMembersView(container, group) {
     try {
       const res = await api.getMembers(group.groupId, state);
       const { members, pagination } = res.data;
+
+      const searchTerm = state.search.trim();
+      const matchedMember = searchTerm
+        ? members.find((m) => m.members.state_code.toUpperCase() === searchTerm.toUpperCase()) ||
+          (members.length === 1 ? members[0] : null)
+        : null;
+
+      if (matchedMember) {
+        checkMemberOwing(matchedMember.members.state_code);
+      } else {
+        stmtResult.innerHTML = '';
+      }
 
       if (!members.length) {
         tableContainer.innerHTML = renderEmpty('No members found matching your filter.');

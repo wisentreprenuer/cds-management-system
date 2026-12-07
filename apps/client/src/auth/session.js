@@ -170,14 +170,8 @@ export async function signInWithGoogle() {
 }
 
 export async function sendPasswordSetupEmail(email) {
-  if (!supabase) {
-    throw new Error('Supabase client is not configured.');
-  }
   const redirectTo = `${window.location.origin}/?view=set-password`;
-  const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-    redirectTo,
-  });
-  if (error) throw error;
+  await api.requestPasswordReset(String(email || '').trim(), redirectTo);
 }
 
 export async function updateOwnPassword(newPassword) {

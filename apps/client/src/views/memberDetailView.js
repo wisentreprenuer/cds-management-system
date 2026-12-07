@@ -1,5 +1,14 @@
 import { api } from '../api/client.js';
-import { escapeHtml, formatDate, formatNaira, formatNetDue, statusBadge } from '../utils/format.js';
+import {
+  attachAutoCapitalize,
+  escapeHtml,
+  formatDate,
+  formatNaira,
+  formatNetDue,
+  normalizeCallUpNumber,
+  normalizeFullName,
+  statusBadge,
+} from '../utils/format.js';
 import { downloadMemberStatementPdf } from '../utils/pdfReports.js';
 import { renderEmpty, renderError, renderLoading, showToast } from '../components/ui.js';
 
@@ -25,6 +34,18 @@ export async function renderMemberDetailView(container, group, membershipId) {
         0
       );
       const isCleared = Boolean(d.cleared_at);
+      const today = new Date().toISOString().slice(0, 10);
+      const activePositions = (d.leadershipAssignments || [])
+        .filter((a) => !a.ends_on || String(a.ends_on).slice(0, 10) >= today)
+        .map((a) => a.position)
+        .filter(Boolean);
+      const positionLabel =
+        activePositions.length > 0 ? [...new Set(activePositions)].join(', ') : 'Member';
+      const hasPosition = activePositions.length > 0;
+      const multiSelectLabel = hasPosition
+        ? 'Select Obligations to Waive'
+        : 'Select Obligations to Pay';
+      const multiActionLabel = hasPosition ? 'Waive Selected' : 'Mark Selected as Paid';
       const currentMonth = new Date().toISOString().slice(0, 7);
       const passOutMonth = d.service_end_date ? String(d.service_end_date).slice(0, 7) : '';
       const hasReachedPassOutMonth = Boolean(passOutMonth) && currentMonth >= passOutMonth;
@@ -80,6 +101,10 @@ export async function renderMemberDetailView(container, group, membershipId) {
               <div>
                 <dt class="text-xs font-medium text-slate-500">Phone Number</dt>
                 <dd class="mt-0.5 font-medium text-slate-900">${escapeHtml(d.members.phone_number || '—')}</dd>
+              </div>
+              <div>
+                <dt class="text-xs font-medium text-slate-500">Position</dt>
+                <dd class="mt-0.5 font-medium text-slate-900">${escapeHtml(positionLabel)}</dd>
               </div>
               <div>
                 <dt class="text-xs font-medium text-slate-500">Joined Date</dt>
@@ -166,7 +191,7 @@ export async function renderMemberDetailView(container, group, membershipId) {
               <h3 class="text-base font-semibold text-slate-900">Dues Obligations (${fin.obligations.length})</h3>
               ${
                 canRecord && unpaidObligations.length > 0
-                  ? `<button id="toggle-multi-pay-btn" type="button" class="rounded-lg border border-teal-300 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 transition">Select Obligations to Pay</button>`
+                  ? `<button id="toggle-multi-pay-btn" type="button" class="rounded-lg border border-teal-300 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 transition">${multiSelectLabel}</button>`
                   : ''
               }
             </div>
@@ -181,7 +206,7 @@ export async function renderMemberDetailView(container, group, membershipId) {
                     <span id="ob-selected-summary" class="text-xs font-semibold text-teal-700">0 selected — ₦0.00</span>
                   </div>
                   <div class="flex flex-wrap items-center gap-2">
-                    <button id="ob-mark-paid-btn" type="button" disabled class="rounded-lg bg-teal-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-40 disabled:cursor-not-allowed transition">Mark Selected as Paid</button>
+                    <button id="ob-mark-paid-btn" type="button" disabled class="rounded-lg ${hasPosition ? 'bg-amber-700 hover:bg-amber-800' : 'bg-teal-700 hover:bg-teal-800'} px-3.5 py-1.5 text-xs font-semibold text-white disabled:opacity-40 disabled:cursor-not-allowed transition">${multiActionLabel}</button>
                   </div>
                 </div>
               </div>
@@ -333,7 +358,7 @@ export async function renderMemberDetailView(container, group, membershipId) {
           const isOpening = multiPayBar?.classList.contains('hidden');
           multiPayBar?.classList.toggle('hidden', !isOpening);
           selectCols.forEach((col) => col.classList.toggle('hidden', !isOpening));
-          toggleMultiBtn.textContent = isOpening ? 'Cancel Selection' : 'Select Obligations to Pay';
+          toggleMultiBtn.textContent = isOpening ? 'Cancel Selection' : multiSelectLabel;
           if (!isOpening) {
             checks.forEach((cb) => {
               cb.checked = false;
@@ -361,28 +386,34 @@ export async function renderMemberDetailView(container, group, membershipId) {
         markPaidBtn?.addEventListener('click', async () => {
           const checked = checks.filter((cb) => cb.checked);
           if (!checked.length) return;
-          const allocations = checked.map((cb) => ({
-            obligationId: cb.dataset.id,
-            amount: Number(cb.dataset.amount || 0),
-          }));
-          const amountReceived = Number(
-            allocations.reduce((sum, a) => sum + a.amount, 0).toFixed(2)
-          );
           markPaidBtn.disabled = true;
-          markPaidBtn.textContent = 'Recording...';
+          markPaidBtn.textContent = hasPosition ? 'Waiving...' : 'Recording...';
           try {
-            await api.recordPayment(group.groupId, {
-              stateCode: d.members.state_code,
-              amountReceived,
-              paymentMethod: 'bank_transfer',
-              allocations,
-            });
-            showToast(`Recorded payment for ${allocations.length} obligation(s).`);
+            if (hasPosition) {
+              const obligationIds = checked.map((cb) => cb.dataset.id);
+              const res = await api.waiveMemberObligations(group.groupId, membershipId, obligationIds);
+              showToast(`Waived ${res.data?.waivedCount ?? obligationIds.length} obligation(s).`);
+            } else {
+              const allocations = checked.map((cb) => ({
+                obligationId: cb.dataset.id,
+                amount: Number(cb.dataset.amount || 0),
+              }));
+              const amountReceived = Number(
+                allocations.reduce((sum, a) => sum + a.amount, 0).toFixed(2)
+              );
+              await api.recordPayment(group.groupId, {
+                stateCode: d.members.state_code,
+                amountReceived,
+                paymentMethod: 'bank_transfer',
+                allocations,
+              });
+              showToast(`Recorded payment for ${allocations.length} obligation(s).`);
+            }
             await load();
           } catch (error) {
             showToast(error.message, 'error');
             markPaidBtn.disabled = false;
-            markPaidBtn.textContent = 'Mark Selected as Paid';
+            markPaidBtn.textContent = multiActionLabel;
           }
         });
       }
@@ -408,6 +439,9 @@ export async function renderMemberDetailView(container, group, membershipId) {
 
       const editForm = container.querySelector('#edit-member-form');
       if (editForm) {
+        attachAutoCapitalize(editForm.querySelector('#edit-state-code'), 'upper');
+        attachAutoCapitalize(editForm.querySelector('#edit-callup'), 'upper');
+        attachAutoCapitalize(editForm.querySelector('#edit-fullname'), 'words');
         editForm.addEventListener('submit', async (e) => {
           e.preventDefault();
           const btn = container.querySelector('#save-member-btn');
@@ -416,9 +450,9 @@ export async function renderMemberDetailView(container, group, membershipId) {
           const fd = new FormData(editForm);
           try {
             await api.updateMember(group.groupId, membershipId, {
-              stateCode: fd.get('stateCode'),
-              callUpNumber: fd.get('callUpNumber'),
-              fullName: fd.get('fullName'),
+              stateCode: normalizeCallUpNumber(String(fd.get('stateCode') || '')),
+              callUpNumber: normalizeCallUpNumber(String(fd.get('callUpNumber') || '')),
+              fullName: normalizeFullName(String(fd.get('fullName') || '')),
               phoneNumber: fd.get('phoneNumber'),
               joinedOn: fd.get('joinedOn'),
               serviceEndDate: fd.get('serviceEndDate') || null,

@@ -183,3 +183,108 @@ export async function getAuthenticatedAdminContext(user) {
     groups,
   };
 }
+
+async function findAuthUserByEmail(normalizedEmail) {
+  let page = 1;
+  const perPage = 1000;
+
+  while (true) {
+    const { data, error } = await supabase.auth.admin.listUsers({ page, perPage });
+    if (error) throw error;
+
+    const users = data?.users || [];
+    const match = users.find((u) => (u.email || '').trim().toLowerCase() === normalizedEmail);
+    if (match) return match;
+    if (users.length < perPage) return null;
+    page += 1;
+  }
+}
+
+export async function requestPasswordReset({ email, redirectTo }) {
+  const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  if (!normalizedEmail || !normalizedEmail.includes('@')) {
+    const err = new Error('Please enter a valid email address.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const authUser = await findAuthUserByEmail(normalizedEmail);
+  if (!authUser) {
+    const err = new Error(
+      'This email has not been invited to the portal. Only accounts invited by CDS leadership can request a password reset.'
+    );
+    err.statusCode = 403;
+    throw err;
+  }
+
+  const { data: profile, error: profileError } = await supabase
+    .from('profiles')
+    .select('id, member_id, is_platform_admin')
+    .eq('id', authUser.id)
+    .maybeSingle();
+
+  if (profileError) throw profileError;
+
+  if (!profile) {
+    const err = new Error(
+      'This email has not been invited to the portal. Only accounts invited by CDS leadership can request a password reset.'
+    );
+    err.statusCode = 403;
+    throw err;
+  }
+
+  if (!profile.is_platform_admin) {
+    if (!profile.member_id) {
+      const err = new Error(
+        'This email has not been invited to the portal. Only accounts invited by CDS leadership can request a password reset.'
+      );
+      err.statusCode = 403;
+      throw err;
+    }
+
+    const { data: memberships, error: membershipError } = await supabase
+      .from('memberships')
+      .select('id')
+      .eq('member_id', profile.member_id)
+      .eq('status', 'active');
+
+    if (membershipError) throw membershipError;
+
+    const membershipIds = (memberships || []).map((m) => m.id);
+    let hasActiveInvite = false;
+
+    if (membershipIds.length > 0) {
+      const { data: adminRows, error: adminError } = await supabase
+        .from('cds_group_admins')
+        .select('id')
+        .in('membership_id', membershipIds)
+        .is('revoked_at', null)
+        .limit(1);
+
+      if (adminError) throw adminError;
+      hasActiveInvite = (adminRows || []).length > 0;
+    }
+
+    if (!hasActiveInvite) {
+      const err = new Error(
+        'This email does not have an active invitation or leadership role. Contact your CDS leadership.'
+      );
+      err.statusCode = 403;
+      throw err;
+    }
+  }
+
+  const fallbackRedirect = `${(process.env.CLIENT_APP_URL || 'http://localhost:5173').replace(/\/$/, '')}/?view=set-password`;
+  const safeRedirectTo =
+    typeof redirectTo === 'string' && /^https?:\/\//i.test(redirectTo)
+      ? redirectTo
+      : fallbackRedirect;
+
+  const { error: resetError } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
+    redirectTo: safeRedirectTo,
+  });
+
+  if (resetError) throw resetError;
+
+  return { sent: true };
+}

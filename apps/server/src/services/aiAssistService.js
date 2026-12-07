@@ -1,5 +1,6 @@
 import { supabase } from '../config/supabase.js';
 import { toKobo, fromKobo } from '../utils/money.js';
+import { normalizeCallUpNumber, normalizeFullName } from '../utils/format.js';
 import { parseAiAssistText, parsePaymentTextWithAI } from './aiProviderService.js';
 import { registerMember } from './memberService.js';
 import { recordPayment } from './paymentService.js';
@@ -355,9 +356,8 @@ export async function executeApprovedBulkPayments({ groupId, items, recordedBy }
 export async function validateAndPreviewBulkMembers({ groupId, rawEntries }) {
   const normalizedEntries = (rawEntries || []).map((raw) => ({
     stateCode: typeof raw?.stateCode === 'string' ? raw.stateCode.trim().toUpperCase() : '',
-    callUpNumber:
-      typeof raw?.callUpNumber === 'string' ? raw.callUpNumber.trim().toUpperCase() : '',
-    fullName: typeof raw?.fullName === 'string' ? raw.fullName.trim() : '',
+    callUpNumber: normalizeCallUpNumber(raw?.callUpNumber),
+    fullName: normalizeFullName(raw?.fullName),
     phoneNumber: typeof raw?.phoneNumber === 'string' ? raw.phoneNumber.trim() : '',
     joinedOn: typeof raw?.joinedOn === 'string' ? raw.joinedOn.trim() : '',
     serviceEndDate: typeof raw?.serviceEndDate === 'string' ? raw.serviceEndDate.trim() : '',

@@ -1,6 +1,12 @@
 import { api } from '../api/client.js';
 import { refreshAdminContext, setSelectedGroupId } from '../auth/session.js';
-import { escapeHtml, formatDate } from '../utils/format.js';
+import {
+  attachAutoCapitalize,
+  escapeHtml,
+  formatDate,
+  normalizeCallUpNumber,
+  normalizeFullName,
+} from '../utils/format.js';
 import { renderEmpty, renderError, renderLoading, showToast } from '../components/ui.js';
 
 export async function renderPlatformView(container) {
@@ -224,6 +230,10 @@ export async function renderPlatformView(container) {
     }
   }
 
+  attachAutoCapitalize(form.querySelector('#own-name'), 'words');
+  attachAutoCapitalize(form.querySelector('#own-code'), 'upper');
+  attachAutoCapitalize(form.querySelector('#own-callup'), 'upper');
+
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const btn = container.querySelector('#plat-submit-btn');
@@ -235,10 +245,10 @@ export async function renderPlatformView(container) {
       ? {
           email: ownerEmail,
           password: String(fd.get('ownerPassword') || ''),
-          fullName: String(fd.get('ownerFullName') || '').trim(),
+          fullName: normalizeFullName(String(fd.get('ownerFullName') || '')),
           phoneNumber: String(fd.get('ownerPhoneNumber') || '').trim(),
-          stateCode: String(fd.get('ownerStateCode') || '').trim(),
-          callUpNumber: String(fd.get('ownerCallUpNumber') || '').trim(),
+          stateCode: normalizeCallUpNumber(String(fd.get('ownerStateCode') || '')),
+          callUpNumber: normalizeCallUpNumber(String(fd.get('ownerCallUpNumber') || '')),
           joinedOn: String(fd.get('ownerJoinedOn') || ''),
           serviceEndDate: String(fd.get('ownerServiceEndDate') || ''),
           position: String(fd.get('ownerPosition') || 'President').trim(),

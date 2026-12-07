@@ -127,6 +127,12 @@ export const api = {
 
   // Auth context
   getMyGroups: () => apiRequest('/api/auth/groups'),
+  requestPasswordReset: (email, redirectTo) =>
+    apiRequest('/api/auth/request-password-reset', {
+      method: 'POST',
+      body: { email, redirectTo },
+      auth: false,
+    }),
 
   // Platform Super Admin
   getPlatformGroups: () => apiRequest('/api/platform/groups'),
@@ -142,6 +148,8 @@ export const api = {
     if (status) params.set('status', status);
     return apiRequest(`/api/groups/${groupId}/analytics/monthly-dues?${params.toString()}`);
   },
+  getMonthlyDuesPerformance: (groupId) =>
+    apiRequest(`/api/groups/${groupId}/analytics/monthly-dues/performance`),
 
   // Members
   getMembers: (groupId, { page = 1, limit = 20, status = '', search = '' } = {}) => {
@@ -156,6 +164,11 @@ export const api = {
     apiRequest(`/api/groups/${groupId}/members/clearance?filter=${encodeURIComponent(filter)}`),
   clearMember: (groupId, membershipId) =>
     apiRequest(`/api/groups/${groupId}/members/${membershipId}/clear`, { method: 'POST' }),
+  waiveMemberObligations: (groupId, membershipId, obligationIds) =>
+    apiRequest(`/api/groups/${groupId}/members/${membershipId}/obligations/waive`, {
+      method: 'POST',
+      body: { obligationIds },
+    }),
   registerMember: (groupId, body) =>
     apiRequest(`/api/groups/${groupId}/members`, { method: 'POST', body }),
   updateMember: (groupId, membershipId, body) =>

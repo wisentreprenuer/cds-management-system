@@ -67,3 +67,36 @@ export function formatPaymentMethod(method) {
   };
   return map[method] || String(method || '—').replace(/_/g, ' ');
 }
+
+export function normalizeFullName(name) {
+  if (typeof name !== 'string') return '';
+  return name
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase()
+    .replace(/(?:^|[\s'-])\p{L}/gu, (ch) => ch.toUpperCase());
+}
+
+export function normalizeCallUpNumber(callUpNumber) {
+  if (typeof callUpNumber !== 'string') return '';
+  return callUpNumber.trim().toUpperCase();
+}
+
+export function attachAutoCapitalize(input, mode = 'words') {
+  if (!input) return;
+  input.setAttribute('autocapitalize', mode === 'upper' ? 'characters' : 'words');
+  input.addEventListener('input', () => {
+    const start = input.selectionStart;
+    const end = input.selectionEnd;
+    const formatted =
+      mode === 'upper'
+        ? input.value.toUpperCase()
+        : input.value.toLowerCase().replace(/(?:^|[\s'-])\p{L}/gu, (ch) => ch.toUpperCase());
+    if (formatted !== input.value) {
+      input.value = formatted;
+      if (start !== null && end !== null) {
+        input.setSelectionRange(start, end);
+      }
+    }
+  });
+}

@@ -10,6 +10,7 @@ import {
 
 export async function renderMonthlyDuesView(container, group) {
   const canConfigure = ['admin', 'president', 'vice_president'].includes(group.role);
+  const canRecord = ['treasurer', 'payment_recorder'].includes(group.role);
   const state = {
     month: new Date().toISOString().slice(0, 7),
     status: '',
@@ -24,6 +25,11 @@ export async function renderMonthlyDuesView(container, group) {
           <h2 class="text-xl font-bold text-slate-900">Monthly CDS Dues</h2>
           <p class="text-sm text-slate-600">Track monthly compliance, waived exemptions, and dues rate history.</p>
         </div>
+        ${
+          canRecord
+            ? `<a href="#/payments" class="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 transition-colors">Record a payment</a>`
+            : ''
+        }
       </div>
 
       <form id="monthly-filter-form" class="flex flex-wrap items-end gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
@@ -40,7 +46,6 @@ export async function renderMonthlyDuesView(container, group) {
             <option value="waived">Waived</option>
           </select>
         </div>
-        <button type="submit" class="rounded-lg bg-slate-800 px-4 py-2 text-sm font-medium text-white hover:bg-slate-900">Load Month</button>
       </form>
 
       <div id="monthly-analytics-container"></div>
