@@ -45,8 +45,8 @@ export async function renderPaymentsView(container, group) {
                 </svg>
                 <span id="load-dues-label">Load Dues</span>
               </button>
-              <p id="pay-member-status" class="text-xs"></p>
             </div>
+            <div id="pay-member-status" class="mt-1.5 text-xs space-y-0.5"></div>
           </div>
 
           <div class="grid gap-4 lg:grid-cols-12 items-start">
@@ -109,12 +109,12 @@ export async function renderPaymentsView(container, group) {
                   </select>
                 </div>
 
-                <button id="pay-submit-btn" type="submit" class="shrink-0 rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800">Record Payment</button>
+                <button id="pay-submit-btn" type="submit" class="shrink-0 rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800">Record Month Payment</button>
               </div>
-
-              <div id="pay-obligations-preview" class="max-h-44 overflow-y-auto text-xs text-slate-600"></div>
             </div>
           </div>
+
+          <div id="pay-obligations-preview" class="border-t border-slate-200 pt-3 text-xs text-slate-600"></div>
         </form>
       `
           : ''
@@ -179,6 +179,11 @@ export async function renderPaymentsView(container, group) {
 
     function renderFilteredObligations() {
       const category = form.querySelector('input[name="dueCategory"]:checked')?.value || 'monthly';
+      const singleSubmitBtn = container.querySelector('#pay-submit-btn');
+      if (singleSubmitBtn) {
+        singleSubmitBtn.textContent =
+          category === 'monthly' ? 'Record Month Payment' : 'Record Custom Payment';
+      }
       if (monthPickerWrap) {
         monthPickerWrap.classList.toggle('hidden', category !== 'monthly');
       }
@@ -279,7 +284,10 @@ export async function renderPaymentsView(container, group) {
             })
             .join('')}
         </div>
-        <p id="pay-selected-summary" class="mt-2 text-[11px] font-medium text-teal-800"></p>
+        <div class="mt-3 flex flex-wrap items-center justify-between gap-3">
+          <p id="pay-selected-summary" class="text-[11px] font-medium text-teal-800"></p>
+          <button id="pay-multi-submit-btn" type="submit" class="shrink-0 rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50">Record Selected Payments</button>
+        </div>
       `;
 
       const summaryEl = previewBox.querySelector('#pay-selected-summary');
@@ -372,14 +380,37 @@ export async function renderPaymentsView(container, group) {
         selectedIds.clear();
       }
       try {
-        const res = await api.getMemberFinancialSummary(group.groupId, code);
+        let res = await api.getMemberFinancialSummary(group.groupId, code);
         verifiedMemberCode = res.data.member?.stateCode || code;
-        const allObligations = res.data.obligations || [];
+        let allObligations = res.data.obligations || [];
         loadedMonthlyPeriods = new Set(
           allObligations
             .filter((o) => o.dueType === 'monthly' && o.billingPeriod)
             .map((o) => o.billingPeriod)
         );
+
+        const currentMonth = new Date().toISOString().slice(0, 7);
+        const currentPeriod = `${currentMonth}-01`;
+        if (
+          !loadedMonthlyPeriods.has(currentPeriod) &&
+          res.data.member?.membershipStatus === 'active'
+        ) {
+          try {
+            const genRes = await api.generateAdvanceMonth(group.groupId, code, currentMonth);
+            if (genRes.data?.created) {
+              res = await api.getMemberFinancialSummary(group.groupId, code);
+              allObligations = res.data.obligations || [];
+              loadedMonthlyPeriods = new Set(
+                allObligations
+                  .filter((o) => o.dueType === 'monthly' && o.billingPeriod)
+                  .map((o) => o.billingPeriod)
+              );
+            }
+          } catch {
+            // Current month may be outside service dates or lack an active rate
+          }
+        }
+
         loadedUnpaidObligations = allObligations.filter((o) => Number(o.outstandingBalance) > 0);
         const totalOutstanding = loadedUnpaidObligations.reduce(
           (sum, o) => sum + Number(o.outstandingBalance || 0),
@@ -387,7 +418,7 @@ export async function renderPaymentsView(container, group) {
         );
         if (memberStatusEl) {
           const outstandingClass = totalOutstanding > 0 ? 'text-rose-700' : 'text-emerald-700';
-          memberStatusEl.innerHTML = `<span class="text-emerald-700 font-medium">✓ Registered in this CDS group (${escapeHtml(verifiedMemberCode)})</span> &middot; <span class="${outstandingClass} font-semibold">Total Outstanding: ${escapeHtml(formatNaira(totalOutstanding))}</span>`;
+          memberStatusEl.innerHTML = `<span class="block text-emerald-700 font-medium">✓ Registered in this CDS group (${escapeHtml(verifiedMemberCode)})</span><span class="block ${outstandingClass} font-semibold">Total Outstanding: ${escapeHtml(formatNaira(totalOutstanding))}</span>`;
         }
         renderFilteredObligations();
         return true;
@@ -456,10 +487,57 @@ export async function renderPaymentsView(container, group) {
         }
       }
       const category = fd.get('dueCategory');
-      const allocations = [...previewBox.querySelectorAll('.alloc-check:checked')].map((cb) => ({
-        obligationId: cb.dataset.id,
-        amount: Number(cb.dataset.max || 0),
-      }));
+      const submitterId = e.submitter?.id || 'pay-submit-btn';
+      const isMultiSubmit = submitterId === 'pay-multi-submit-btn';
+
+      let allocations = [];
+      if (isMultiSubmit) {
+        allocations = [...previewBox.querySelectorAll('.alloc-check:checked')].map((cb) => ({
+          obligationId: cb.dataset.id,
+          amount: Number(cb.dataset.max || 0),
+        }));
+      } else if (category === 'monthly') {
+        const pickedMonth = monthPickerInput?.value || '';
+        const pickedPeriod = pickedMonth ? `${pickedMonth}-01` : '';
+        const singleMatch = loadedUnpaidObligations.find(
+          (o) => o.dueType === 'monthly' && o.billingPeriod === pickedPeriod
+        );
+        if (!singleMatch) {
+          showToast(
+            pickedPeriod
+              ? `${formatMonthLabel(pickedPeriod)} has no unpaid obligation to record.`
+              : 'Pick a month first.',
+            'warning'
+          );
+          return;
+        }
+        allocations = [
+          {
+            obligationId: singleMatch.id,
+            amount: Number(singleMatch.outstandingBalance || 0),
+          },
+        ];
+      } else {
+        const pickedCustomName = customSelectInput?.value || '';
+        const singleMatch = pickedCustomName
+          ? loadedUnpaidObligations.find(
+              (o) => o.dueType === 'custom' && o.dueName === pickedCustomName
+            )
+          : null;
+        if (singleMatch) {
+          allocations = [
+            {
+              obligationId: singleMatch.id,
+              amount: Number(singleMatch.outstandingBalance || 0),
+            },
+          ];
+        } else {
+          allocations = [...previewBox.querySelectorAll('.alloc-check:checked')].map((cb) => ({
+            obligationId: cb.dataset.id,
+            amount: Number(cb.dataset.max || 0),
+          }));
+        }
+      }
 
       if (allocations.length === 0) {
         showToast(
@@ -471,13 +549,19 @@ export async function renderPaymentsView(container, group) {
         return;
       }
 
-      const btn = container.querySelector('#pay-submit-btn');
+      const totalToPay = allocations.reduce((sum, a) => sum + Number(a.amount || 0), 0);
+      const btn =
+        (isMultiSubmit
+          ? container.querySelector('#pay-multi-submit-btn')
+          : container.querySelector('#pay-submit-btn')) ||
+        container.querySelector('#pay-submit-btn');
+      const originalText = btn.textContent;
       btn.disabled = true;
       btn.textContent = 'Recording...';
       try {
         await api.recordPayment(group.groupId, {
           stateCode: fd.get('stateCode'),
-          amountReceived: Number(fd.get('amountReceived')),
+          amountReceived: Number(totalToPay.toFixed(2)),
           paymentMethod: fd.get('paymentMethod'),
           reference: fd.get('reference') || undefined,
           allocations,
@@ -495,7 +579,7 @@ export async function renderPaymentsView(container, group) {
         showToast(error.message, 'error');
       } finally {
         btn.disabled = false;
-        btn.textContent = 'Record Payment';
+        btn.textContent = originalText;
       }
     });
   }

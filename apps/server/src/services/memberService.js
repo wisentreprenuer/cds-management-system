@@ -1,5 +1,6 @@
 import { supabase } from '../config/supabase.js';
 import { fromKobo, toKobo } from '../utils/money.js';
+import { generateMemberAdvanceMonth } from './monthlyDueService.js';
 
 /**
  * Ensure the group's earliest baseline monthly dues rate covers the new
@@ -205,6 +206,18 @@ export async function updateMemberDetails({
     if (updateMembershipError) throw updateMembershipError;
   }
 
+  if (joinedOn !== undefined && joinedOn !== membership.joined_on) {
+    await recalculateMonthlyObligationsForJoinedDate({
+      groupId,
+      membershipId,
+      stateCode: memberUpdates.state_code ?? membership.members.state_code,
+      oldJoinedOn: membership.joined_on,
+      newJoinedOn: joinedOn,
+      serviceEndDate: effectiveServiceEndDate,
+      actorId,
+    });
+  }
+
   const { error: auditError } = await supabase.from('audit_logs').insert({
     cds_group_id: groupId,
     actor_id: actorId,
@@ -247,6 +260,72 @@ export async function updateMemberDetails({
       ...membershipUpdates,
     },
   };
+}
+
+function nextMonthStr(yyyyMm) {
+  const [y, m] = yyyyMm.split('-').map(Number);
+  const next = new Date(Date.UTC(y, m, 1)); // m is 1-based, so Date.UTC(y, m, 1) is next month
+  return next.toISOString().slice(0, 7);
+}
+
+async function recalculateMonthlyObligationsForJoinedDate({
+  groupId,
+  membershipId,
+  stateCode,
+  oldJoinedOn,
+  newJoinedOn,
+  serviceEndDate,
+  actorId,
+}) {
+  const oldMonth = String(oldJoinedOn || '').slice(0, 7);
+  const newMonth = String(newJoinedOn || '').slice(0, 7);
+  if (!oldMonth || !newMonth || oldMonth === newMonth) return;
+
+  if (newMonth > oldMonth) {
+    const newJoinedPeriod = `${newMonth}-01`;
+    const { data: earlierObs, error: obErr } = await supabase
+      .from('payment_obligations')
+      .select('id, billing_period, dues!inner(due_type), payment_allocations(id)')
+      .eq('membership_id', membershipId)
+      .eq('dues.due_type', 'monthly')
+      .lt('billing_period', newJoinedPeriod);
+
+    if (obErr) throw obErr;
+
+    const unpaidIds = (earlierObs || [])
+      .filter((ob) => !ob.payment_allocations || ob.payment_allocations.length === 0)
+      .map((ob) => ob.id);
+
+    if (unpaidIds.length > 0) {
+      const { error: delErr } = await supabase
+        .from('payment_obligations')
+        .delete()
+        .in('id', unpaidIds);
+
+      if (delErr) throw delErr;
+    }
+    return;
+  }
+
+  // Joined date moved earlier: generate any missing monthly obligations up to the current month (capped by serviceEndDate).
+  const currentMonth = new Date().toISOString().slice(0, 7);
+  const endMonth = serviceEndDate ? String(serviceEndDate).slice(0, 7) : currentMonth;
+  const upperMonth = endMonth < currentMonth ? endMonth : currentMonth;
+
+  let cursor = newMonth;
+  while (cursor <= upperMonth && cursor < oldMonth) {
+    try {
+      await generateMemberAdvanceMonth({
+        groupId,
+        stateCode,
+        month: cursor,
+        actorId,
+      });
+    } catch {
+      // Ignore months that already exist or cannot be generated
+    }
+    cursor = nextMonthStr(cursor);
+  }
 }
 
 export async function clearMember({ groupId, membershipId, actorId }) {

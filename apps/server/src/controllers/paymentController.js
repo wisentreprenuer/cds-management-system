@@ -8,6 +8,7 @@ export async function createPayment(req, res) {
       amountReceived,
       paymentMethod,
       reference,
+      notes,
       allocations = [],
     } = req.body;
 
@@ -20,6 +21,7 @@ export async function createPayment(req, res) {
       amountReceived,
       paymentMethod,
       reference,
+      notes,
       recordedBy,
       allocations,
     });

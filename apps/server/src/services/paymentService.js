@@ -7,6 +7,7 @@ export async function recordPayment({
   amountReceived,
   paymentMethod,
   reference,
+  notes = null,
   recordedBy,
   allocations = [],
 }) {
@@ -152,6 +153,7 @@ export async function recordPayment({
     p_amount_received: fromKobo(receivedKobo),
     p_payment_method: paymentMethod || 'bank_transfer',
     p_reference: reference || null,
+    p_notes: notes || null,
     p_recorded_by: recordedBy,
     p_allocations: normalizedAllocations.map((allocation) => ({
       obligation_id: allocation.obligationId,

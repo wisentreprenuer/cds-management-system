@@ -8,6 +8,7 @@ export async function renderMemberDetailView(container, group, membershipId) {
     group.role
   );
   const canClear = group.role === 'treasurer';
+  const canRecord = ['treasurer', 'payment_recorder'].includes(group.role);
 
   async function load() {
     container.innerHTML = renderLoading('Loading Corp Member details...', 'detail');
@@ -16,6 +17,9 @@ export async function renderMemberDetailView(container, group, membershipId) {
       const d = detailRes.data;
       const finRes = await api.getMemberFinancialSummary(group.groupId, d.members.state_code);
       const fin = finRes.data;
+      const unpaidObligations = (fin.obligations || []).filter(
+        (o) => Number(o.outstandingBalance) > 0
+      );
       const totalOutstanding = (fin.obligations || []).reduce(
         (sum, o) => sum + Number(o.outstandingBalance || 0),
         0
@@ -158,9 +162,32 @@ export async function renderMemberDetailView(container, group, membershipId) {
           }
 
           <div class="rounded-xl border border-slate-200 bg-white shadow-xs">
-            <div class="border-b border-slate-200 px-5 py-4">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
               <h3 class="text-base font-semibold text-slate-900">Dues Obligations (${fin.obligations.length})</h3>
+              ${
+                canRecord && unpaidObligations.length > 0
+                  ? `<button id="toggle-multi-pay-btn" type="button" class="rounded-lg border border-teal-300 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 transition">Select Obligations to Pay</button>`
+                  : ''
+              }
             </div>
+            ${
+              canRecord && unpaidObligations.length > 0
+                ? `
+              <div id="multi-pay-bar" class="hidden border-b border-slate-200 bg-slate-50 px-5 py-3.5 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <button id="ob-select-all-btn" type="button" class="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100">Mark All (${unpaidObligations.length})</button>
+                    <button id="ob-clear-all-btn" type="button" class="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100">Clear</button>
+                    <span id="ob-selected-summary" class="text-xs font-semibold text-teal-700">0 selected — ₦0.00</span>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <button id="ob-mark-paid-btn" type="button" disabled class="rounded-lg bg-teal-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-40 disabled:cursor-not-allowed transition">Mark Selected as Paid</button>
+                  </div>
+                </div>
+              </div>
+            `
+                : ''
+            }
             ${
               fin.obligations.length === 0
                 ? `<div class="p-5">${renderEmpty('No obligations recorded for this member.')}</div>`
@@ -169,28 +196,44 @@ export async function renderMemberDetailView(container, group, membershipId) {
                 <table class="min-w-full divide-y divide-slate-200 text-left text-xs">
                   <thead class="bg-slate-50 font-semibold uppercase text-slate-600">
                     <tr>
+                      ${canRecord && unpaidObligations.length > 0 ? '<th scope="col" class="ob-select-col hidden w-10 px-4 py-3">Select</th>' : ''}
                       <th scope="col" class="px-4 py-3">Due</th>
                       <th scope="col" class="px-4 py-3">Period</th>
                       <th scope="col" class="px-4 py-3">Due</th>
-                      <th scope="col" class="px-4 py-3">Paid</th>
-                      <th scope="col" class="px-4 py-3">Outstanding</th>
                       <th scope="col" class="px-4 py-3">Status</th>
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-slate-100 bg-white">
                     ${fin.obligations
-                      .map(
-                        (o) => `
+                      .map((o) => {
+                        const isUnpaid = Number(o.outstandingBalance) > 0;
+                        return `
                       <tr>
+                        ${
+                          canRecord && unpaidObligations.length > 0
+                            ? `<td class="ob-select-col hidden px-4 py-3">
+                                ${
+                                  isUnpaid
+                                    ? `<label class="inline-flex items-center cursor-pointer select-none">
+                                        <input type="checkbox" class="ob-select-check peer sr-only" data-id="${escapeHtml(o.id)}" data-amount="${escapeHtml(o.outstandingBalance)}" />
+                                        <span class="flex h-5 w-5 items-center justify-center rounded-md border-2 border-slate-300 bg-white text-transparent transition peer-checked:border-teal-600 peer-checked:bg-teal-600 peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-teal-500">
+                                          <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                            <polyline points="20 6 9 17 4 12" />
+                                          </svg>
+                                        </span>
+                                      </label>`
+                                    : '<span class="text-slate-400">—</span>'
+                                }
+                              </td>`
+                            : ''
+                        }
                         <td class="px-4 py-3 font-medium text-slate-900">${escapeHtml(o.dueName)}</td>
                         <td class="px-4 py-3 text-slate-600">${escapeHtml(o.billingPeriod || formatDate(o.dueDate))}</td>
                         <td class="px-4 py-3">${escapeHtml(formatNetDue(o.amountDue, o.amountWaived))}</td>
-                        <td class="px-4 py-3 text-emerald-700">${escapeHtml(formatNaira(o.amountPaid))}</td>
-                        <td class="px-4 py-3 font-semibold">${escapeHtml(formatNaira(o.outstandingBalance))}</td>
                         <td class="px-4 py-3">${statusBadge(o.status)}</td>
                       </tr>
-                    `
-                      )
+                    `;
+                      })
                       .join('')}
                   </tbody>
                 </table>
@@ -264,6 +307,85 @@ export async function renderMemberDetailView(container, group, membershipId) {
           pdfBtn.textContent = 'Download Report (PDF)';
         }
       });
+
+      if (canRecord && unpaidObligations.length > 0) {
+        const toggleMultiBtn = container.querySelector('#toggle-multi-pay-btn');
+        const multiPayBar = container.querySelector('#multi-pay-bar');
+        const selectCols = container.querySelectorAll('.ob-select-col');
+        const checks = [...container.querySelectorAll('.ob-select-check')];
+        const selectAllBtn = container.querySelector('#ob-select-all-btn');
+        const clearAllBtn = container.querySelector('#ob-clear-all-btn');
+        const summaryEl = container.querySelector('#ob-selected-summary');
+        const markPaidBtn = container.querySelector('#ob-mark-paid-btn');
+
+        const syncMultiPaySummary = () => {
+          const checked = checks.filter((cb) => cb.checked);
+          const total = checked.reduce((sum, cb) => sum + Number(cb.dataset.amount || 0), 0);
+          if (summaryEl) {
+            summaryEl.textContent = `${checked.length} selected — ${formatNaira(total)}`;
+          }
+          if (markPaidBtn) {
+            markPaidBtn.disabled = checked.length === 0;
+          }
+        };
+
+        toggleMultiBtn?.addEventListener('click', () => {
+          const isOpening = multiPayBar?.classList.contains('hidden');
+          multiPayBar?.classList.toggle('hidden', !isOpening);
+          selectCols.forEach((col) => col.classList.toggle('hidden', !isOpening));
+          toggleMultiBtn.textContent = isOpening ? 'Cancel Selection' : 'Select Obligations to Pay';
+          if (!isOpening) {
+            checks.forEach((cb) => {
+              cb.checked = false;
+            });
+            syncMultiPaySummary();
+          }
+        });
+
+        checks.forEach((cb) => cb.addEventListener('change', syncMultiPaySummary));
+
+        selectAllBtn?.addEventListener('click', () => {
+          checks.forEach((cb) => {
+            cb.checked = true;
+          });
+          syncMultiPaySummary();
+        });
+
+        clearAllBtn?.addEventListener('click', () => {
+          checks.forEach((cb) => {
+            cb.checked = false;
+          });
+          syncMultiPaySummary();
+        });
+
+        markPaidBtn?.addEventListener('click', async () => {
+          const checked = checks.filter((cb) => cb.checked);
+          if (!checked.length) return;
+          const allocations = checked.map((cb) => ({
+            obligationId: cb.dataset.id,
+            amount: Number(cb.dataset.amount || 0),
+          }));
+          const amountReceived = Number(
+            allocations.reduce((sum, a) => sum + a.amount, 0).toFixed(2)
+          );
+          markPaidBtn.disabled = true;
+          markPaidBtn.textContent = 'Recording...';
+          try {
+            await api.recordPayment(group.groupId, {
+              stateCode: d.members.state_code,
+              amountReceived,
+              paymentMethod: 'bank_transfer',
+              allocations,
+            });
+            showToast(`Recorded payment for ${allocations.length} obligation(s).`);
+            await load();
+          } catch (error) {
+            showToast(error.message, 'error');
+            markPaidBtn.disabled = false;
+            markPaidBtn.textContent = 'Mark Selected as Paid';
+          }
+        });
+      }
 
       if (canClear) {
         const clearBtn = container.querySelector('#clear-member-btn');
