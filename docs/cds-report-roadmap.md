@@ -47,3 +47,20 @@
 ## 4. Multi-Batch Continuity
 - **CDS Project Archive**
   - Preserve completed projects and executive leadership history per CDS group in each LGA across NYSC batches, enabling incoming corp members to see past impact and continue ongoing community initiatives.
+
+---
+
+## 5. Corp Member Commitment Ranks & Achievements
+- **Commitment Rank Progression (Earned During the CDS Period)**
+  - **Recruit / Observer:** Starting rank upon joining the CDS group.
+  - **Active Member:** Regular meeting attendance and up-to-date monthly dues.
+  - **Dedicated Corp Member:** Consistent attendance streak with zero overdue levies.
+  - **Vanguard / Ambassador:** High attendance plus active participation in CDS projects and excursions.
+  - **CDS Distinction:** Top tier for near-perfect attendance, zero arrears, and project leadership or full-year consistency.
+- **Tracked Metrics Driving Ranks & Achievements**
+  - **Attendance Rate & Streaks:** e.g., *5 Meetings in a Row*, *80%+ Attendance*, *Never Missed a Meeting This Quarter*.
+  - **Dues & Levy Timeliness:** e.g., *Early Bird* (paid before due date), *Zero Arrears*, *Clearance Ready*.
+  - **Project & Event Participation:** e.g., *Community Project Contributor*, *Executive / Committee Service*.
+  - **Exco Commendations:** Optional recognition points awarded by the President or Secretary for volunteering and leadership.
+- **Public Lookup Integration**
+  - Surface each member's current **Rank** and **Achievements** directly alongside their **Outstanding** balance in the public lookup KPI summary.

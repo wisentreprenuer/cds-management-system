@@ -4,8 +4,7 @@ import { renderError, showToast } from '../components/ui.js';
 
 export function renderSetPasswordView(container) {
   const userEmail = authState.user?.email || '';
-  const errorMessage =
-    authState.authError || 'This invite or password link is invalid or has expired.';
+  const errorMessage = authState.authError || '';
 
   container.innerHTML = `
     <div
@@ -13,6 +12,19 @@ export function renderSetPasswordView(container) {
       style="background-image: url('/images/cds-hero-bg.jpg');"
     >
       <div class="fixed inset-0 bg-gradient-to-b from-slate-950/75 via-slate-950/70 to-slate-950/90 backdrop-blur-xs" aria-hidden="true"></div>
+
+      <div class="relative z-10 w-full max-w-4xl mx-auto">
+        <a
+          id="set-password-back-home"
+          href="#/"
+          class="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/15 px-3.5 py-2 text-xs font-semibold text-white backdrop-blur-md hover:bg-white/25 transition"
+        >
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
+          </svg>
+          Back to Home
+        </a>
+      </div>
 
       <div class="relative z-10 mx-auto my-auto w-full max-w-md space-y-6 pt-6">
         <div class="text-center">
@@ -22,9 +34,9 @@ export function renderSetPasswordView(container) {
             ${
               authState.user
                 ? userEmail
-                  ? `Create a private password for <strong>${escapeHtml(userEmail)}</strong> so only you know your login credentials.`
-                  : 'Create a private password for your administrator account.'
-                : 'Request a fresh password setup link to your administrator email.'
+                  ? `Create a password for <strong>${escapeHtml(userEmail)}</strong> so only you know your login credentials.`
+                  : 'Create a password for your administrator account.'
+                : 'Request a new password reset link to your admin email.'
             }
           </p>
         </div>
@@ -33,11 +45,17 @@ export function renderSetPasswordView(container) {
           !authState.user
             ? `
           <form id="resend-setup-form" class="rounded-2xl border border-white/20 bg-white/10 backdrop-blur-md p-6 shadow-xl space-y-4">
-            ${renderError(errorMessage)}
+            ${errorMessage ? renderError(errorMessage) : ''}
             <div id="resend-setup-status" aria-live="polite"></div>
 
             <div>
-              <label for="resend-email" class="block text-sm font-medium text-slate-100">Administrator Email</label>
+              <label for="resend-email" class="inline-flex items-center gap-1.5 text-sm font-medium text-slate-100">
+                <svg class="h-4 w-4 text-teal-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect width="20" height="16" x="2" y="4" rx="2" />
+                  <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+                </svg>
+                <span>Admin Email</span>
+              </label>
               <input
                 id="resend-email"
                 name="email"
@@ -53,7 +71,7 @@ export function renderSetPasswordView(container) {
               type="submit"
               class="w-full rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-teal-950/30 hover:bg-teal-500 disabled:opacity-60 transition"
             >
-              Send New Password Setup Link
+              Send Reset Link
             </button>
 
             <div class="text-center pt-1">
@@ -66,7 +84,13 @@ export function renderSetPasswordView(container) {
             <div id="set-password-error" aria-live="polite"></div>
 
             <div>
-              <label for="new-password" class="block text-sm font-medium text-slate-100">New Password (min 8 characters)</label>
+              <label for="new-password" class="inline-flex items-center gap-1.5 text-sm font-medium text-slate-100">
+                <svg class="h-4 w-4 text-teal-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                </svg>
+                <span>New Password (min 8 characters)</span>
+              </label>
               <input
                 id="new-password"
                 name="password"
@@ -79,7 +103,13 @@ export function renderSetPasswordView(container) {
             </div>
 
             <div>
-              <label for="confirm-password" class="block text-sm font-medium text-slate-100">Confirm Password</label>
+              <label for="confirm-password" class="inline-flex items-center gap-1.5 text-sm font-medium text-slate-100">
+                <svg class="h-4 w-4 text-teal-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
+                  <path d="m9 12 2 2 4-4" />
+                </svg>
+                <span>Confirm Password</span>
+              </label>
               <input
                 id="confirm-password"
                 name="confirmPassword"
@@ -96,7 +126,7 @@ export function renderSetPasswordView(container) {
               type="submit"
               class="w-full rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-teal-950/30 hover:bg-teal-500 disabled:opacity-60 transition"
             >
-              Save Password &amp; Continue
+              Save Password
             </button>
           </form>
         `
@@ -104,6 +134,11 @@ export function renderSetPasswordView(container) {
       </div>
     </div>
   `;
+
+  container.querySelector('#set-password-back-home')?.addEventListener('click', () => {
+    authState.needsPasswordSetup = false;
+    authState.authError = null;
+  });
 
   const resendForm = container.querySelector('#resend-setup-form');
   if (resendForm) {
@@ -118,12 +153,12 @@ export function renderSetPasswordView(container) {
       try {
         await sendPasswordSetupEmail(String(email || ''));
         statusBox.innerHTML =
-          '<p class="rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3.5 py-2.5 text-xs text-emerald-200">Password setup link sent! Check your email and open the link right away.</p>';
+          '<p class="rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3.5 py-2.5 text-xs text-emerald-200">Password reset link sent! Check your email and open the link right away.</p>';
       } catch (error) {
         statusBox.innerHTML = renderError(error.message);
       } finally {
         resendBtn.disabled = false;
-        resendBtn.textContent = 'Send New Password Setup Link';
+        resendBtn.textContent = 'Send Reset Link';
       }
     });
     return;
@@ -161,7 +196,7 @@ export function renderSetPasswordView(container) {
     } catch (error) {
       errorBox.innerHTML = renderError(error.message);
       submitBtn.disabled = false;
-      submitBtn.textContent = 'Save Password & Continue';
+      submitBtn.textContent = 'Save Password';
     }
   });
 }

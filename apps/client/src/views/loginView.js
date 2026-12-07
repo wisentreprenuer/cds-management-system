@@ -105,17 +105,14 @@ export function renderLoginView(container) {
             Sign In
           </button>
 
-          <div class="text-center pt-1">
-            <a href="#/set-password" class="text-xs font-medium text-teal-300 hover:text-teal-200">
-              First time signing in or forgot password? Set / Reset Password
+          <p class="pt-1 text-center text-xs text-slate-200">
+            First time signing in or forgot your password?
+            <br />
+            <a href="#/set-password" class="mt-1 inline-block font-semibold text-teal-300 hover:text-teal-200">
+              Reset Password
             </a>
-          </div>
+          </p>
         </form>
-
-        <p class="mt-6 text-center text-sm text-slate-200">
-          Are you a Corp Member? <br>
-          <a href="#/lookup" class="font-semibold text-teal-300 hover:text-teal-200">Click here to check your report</a>
-        </p>
       </div>
     </div>
   `;

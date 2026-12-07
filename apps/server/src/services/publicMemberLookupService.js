@@ -25,7 +25,26 @@ export async function findMemberForPublicLookup({ stateCode, lastFourDigits }) {
   // 2. Retrieve the member's membership history.
   const { data: memberships, error: membershipError } = await supabase
     .from('memberships')
-    .select('id, cds_group_id, status, joined_on, left_on')
+    .select(
+      `
+        id,
+        cds_group_id,
+        status,
+        joined_on,
+        left_on,
+        service_end_date,
+        cleared_at,
+        cds_groups (
+          name,
+          lgas (
+            name,
+            states (
+              name
+            )
+          )
+        )
+      `
+    )
     .eq('member_id', member.id)
     .order('joined_on', { ascending: false });
 
@@ -38,6 +57,22 @@ export async function findMemberForPublicLookup({ stateCode, lastFourDigits }) {
   // 3. Prefer an active membership.
   // Otherwise, use the most recent historical membership.
   const membership = memberships.find((item) => item.status === 'active') ?? memberships[0];
+
+  // 3b. Retrieve any leadership positions held during this membership.
+  const { data: leadershipRows, error: leadershipError } = await supabase
+    .from('leadership_assignments')
+    .select('position, starts_on, ends_on')
+    .eq('membership_id', membership.id)
+    .order('starts_on', { ascending: false });
+
+  if (leadershipError) throw leadershipError;
+
+  const positionsHeld = (leadershipRows || []).map((row) => ({
+    position: row.position,
+    startsOn: row.starts_on,
+    endsOn: row.ends_on,
+    isCurrent: row.ends_on === null,
+  }));
 
   // 4. Retrieve obligations for the selected membership.
   const { data: obligations, error: obligationError } = await supabase
@@ -135,9 +170,15 @@ export async function findMemberForPublicLookup({ stateCode, lastFourDigits }) {
     member: {
       fullName: member.full_name,
       stateCode: member.state_code,
+      cdsGroupName: membership.cds_groups?.name ?? null,
+      lgaName: membership.cds_groups?.lgas?.name ?? null,
+      stateName: membership.cds_groups?.lgas?.states?.name ?? null,
       membershipStatus: membership.status,
       joinedOn: membership.joined_on,
       leftOn: membership.left_on,
+      serviceEndDate: membership.service_end_date,
+      clearedAt: membership.cleared_at,
+      positionsHeld,
     },
     dues,
     totals: {

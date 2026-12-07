@@ -169,6 +169,30 @@ export function renderPublicLookupView(container, { embedded = false } = {}) {
     try {
       const res = await api.publicLookup({ stateCode, lastFourDigits });
       const { member, dues, totals } = res.data;
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const effectiveStatus =
+        member.membershipStatus === 'active' &&
+        member.serviceEndDate &&
+        todayIso > String(member.serviceEndDate).slice(0, 10)
+          ? 'completed'
+          : member.membershipStatus;
+      const daysToPassOut = member.serviceEndDate
+        ? Math.ceil(
+            (Date.parse(`${String(member.serviceEndDate).slice(0, 10)}T00:00:00Z`) - Date.now()) /
+              86400000
+          )
+        : null;
+      const isPassingOutWindow =
+        Boolean(member.clearedAt) ||
+        effectiveStatus === 'completed' ||
+        (daysToPassOut !== null && daysToPassOut <= 60);
+      const clearanceState =
+        member.clearedAt || Number(totals.outstandingBalance) <= 0 ? 'cleared' : 'not_cleared';
+
+      const positionsLabel =
+        Array.isArray(member.positionsHeld) && member.positionsHeld.length > 0
+          ? [...new Set(member.positionsHeld.map((p) => p.position))].join(', ')
+          : 'None';
 
       resultBox.innerHTML = `
         <div class="space-y-6">
@@ -178,18 +202,23 @@ export function renderPublicLookupView(container, { embedded = false } = {}) {
                 <h2 class="text-lg font-bold text-slate-900">${escapeHtml(member.fullName)}</h2>
                 <p class="mt-0.5 text-sm text-slate-600">State Code: <span class="font-semibold text-slate-800">${escapeHtml(member.stateCode)}</span></p>
               </div>
-              <div>${statusBadge(member.membershipStatus)}</div>
+              <div class="flex flex-wrap items-center gap-2">
+                ${statusBadge(effectiveStatus)}
+                ${isPassingOutWindow ? statusBadge(clearanceState) : ''}
+              </div>
             </div>
-            <div class="mt-4 flex flex-wrap gap-6 text-xs text-slate-600">
-              <span>Joined: <strong class="text-slate-900">${escapeHtml(formatDate(member.joinedOn))}</strong></span>
+            <div class="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-xs text-slate-600">
+              <span>CDS Group: <strong class="text-slate-900">${escapeHtml(member.cdsGroupName || '—')}</strong></span>
+              <span>Local Government: <strong class="text-slate-900">${escapeHtml(member.lgaName || '—')}</strong></span>
+              <span>Positions Held: <strong class="text-slate-900">${escapeHtml(positionsLabel)}</strong></span>
               ${member.leftOn ? `<span>Left: <strong class="text-slate-900">${escapeHtml(formatDate(member.leftOn))}</strong></span>` : ''}
             </div>
           </div>
 
           <div class="grid gap-4 sm:grid-cols-3">
-            ${renderKpiCard({ label: 'Total Due', value: formatNaira(totals.amountDue) })}
-            ${renderKpiCard({ label: 'Total Paid', value: formatNaira(totals.amountPaid), accent: 'text-emerald-700' })}
             ${renderKpiCard({ label: 'Outstanding', value: formatNaira(totals.outstandingBalance), accent: Number(totals.outstandingBalance) > 0 ? 'text-rose-700' : 'text-emerald-700' })}
+            ${renderKpiCard({ label: 'Rank', value: 'Coming soon', hint: 'Earned from attendance & commitment', muted: true })}
+            ${renderKpiCard({ label: 'Achievements', value: 'Coming soon', hint: 'Badges & milestones', muted: true })}
           </div>
 
           <div class="rounded-xl border border-slate-200 bg-white shadow-xs">
@@ -201,8 +230,7 @@ export function renderPublicLookupView(container, { embedded = false } = {}) {
                 <thead class="bg-slate-50 text-xs font-semibold uppercase text-slate-600">
                   <tr>
                     <th scope="col" class="px-4 py-3">Due</th>
-                    <th scope="col" class="px-4 py-3">Period / Due Date</th>
-                    <th scope="col" class="px-4 py-3">Amount Due</th>
+                    <th scope="col" class="px-4 py-3">Period</th>
                     <th scope="col" class="px-4 py-3">Paid</th>
                     <th scope="col" class="px-4 py-3">Outstanding</th>
                     <th scope="col" class="px-4 py-3">Status</th>
@@ -211,14 +239,13 @@ export function renderPublicLookupView(container, { embedded = false } = {}) {
                 <tbody class="divide-y divide-slate-100 bg-white">
                   ${
                     dues.length === 0
-                      ? '<tr><td colspan="6" class="px-4 py-6 text-center text-slate-500">No dues obligations found.</td></tr>'
+                      ? '<tr><td colspan="5" class="px-4 py-6 text-center text-slate-500">No dues obligations found.</td></tr>'
                       : dues
                           .map(
                             (due) => `
                       <tr>
                         <td class="px-4 py-3 font-medium text-slate-900">${escapeHtml(due.dueName)}</td>
                         <td class="px-4 py-3 text-slate-600">${due.billingPeriod ? escapeHtml(formatMonthLabel(due.billingPeriod)) : escapeHtml(formatDate(due.dueDate))}</td>
-                        <td class="px-4 py-3 text-slate-900">${escapeHtml(formatNetDue(due.amountDue, due.amountWaived))}</td>
                         <td class="px-4 py-3 text-emerald-700">${escapeHtml(formatNaira(due.amountPaid))}</td>
                         <td class="px-4 py-3 font-semibold text-slate-900">${escapeHtml(formatNaira(due.outstandingBalance))}</td>
                         <td class="px-4 py-3">${statusBadge(due.status)}</td>
