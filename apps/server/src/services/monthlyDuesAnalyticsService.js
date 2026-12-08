@@ -220,7 +220,7 @@ export async function getGroupDashboardSummary({ groupId, month }) {
   const [
     { count: activeMembersCount, error: activeMembersError },
     monthlyAnalytics,
-    { data: allObligations, error: obligationsError },
+    { data: rpcFinancials, error: rpcError },
     { data: recentPayments, error: paymentsError },
   ] = await Promise.all([
     supabase
@@ -229,20 +229,7 @@ export async function getGroupDashboardSummary({ groupId, month }) {
       .eq('cds_group_id', groupId)
       .eq('status', 'active'),
     getMonthlyDuesAnalytics({ groupId, month: targetMonth, page: 1, limit: 100 }),
-    supabase
-      .from('payment_obligations')
-      .select(
-        `
-          id,
-          membership_id,
-          amount_due,
-          amount_waived,
-          memberships!inner (
-            cds_group_id
-          )
-        `
-      )
-      .eq('memberships.cds_group_id', groupId),
+    supabase.rpc('get_group_overall_financials', { p_group_id: groupId }),
     supabase
       .from('payments')
       .select(
@@ -268,61 +255,95 @@ export async function getGroupDashboardSummary({ groupId, month }) {
   ]);
 
   if (activeMembersError) throw activeMembersError;
-  if (obligationsError) throw obligationsError;
   if (paymentsError) throw paymentsError;
 
-  const obligationIds = (allObligations || []).map((item) => item.id);
-  const dashboardPaidByObligation = new Map();
+  let overallFinancials;
+  let membersWithOutstandingCount = 0;
 
-  if (obligationIds.length > 0) {
-    const { data, error } = await supabase
-      .from('payment_allocations')
-      .select('obligation_id, amount_allocated')
-      .in('obligation_id', obligationIds);
+  if (!rpcError && Array.isArray(rpcFinancials) && rpcFinancials[0]) {
+    const row = rpcFinancials[0];
+    overallFinancials = {
+      totalAmountDue: fromKobo(toKobo(row.total_amount_due ?? 0)),
+      totalAmountWaived: fromKobo(toKobo(row.total_amount_waived ?? 0)),
+      totalAmountCollected: fromKobo(toKobo(row.total_amount_collected ?? 0)),
+      totalOutstanding: fromKobo(toKobo(row.total_outstanding ?? 0)),
+    };
+    membersWithOutstandingCount = Number(row.members_with_outstanding_dues ?? 0);
+  } else {
+    // Fallback if RPC migration 013 has not yet been applied
+    const { data: allObligations, error: obligationsError } = await supabase
+      .from('payment_obligations')
+      .select(
+        `
+          id,
+          membership_id,
+          amount_due,
+          amount_waived,
+          memberships!inner (
+            cds_group_id
+          )
+        `
+      )
+      .eq('memberships.cds_group_id', groupId);
 
-    if (error) throw error;
-    for (const a of data || []) {
-      const prev = dashboardPaidByObligation.get(a.obligation_id) ?? 0n;
-      dashboardPaidByObligation.set(a.obligation_id, prev + toKobo(a.amount_allocated));
+    if (obligationsError) throw obligationsError;
+
+    const obligationIds = (allObligations || []).map((item) => item.id);
+    const dashboardPaidByObligation = new Map();
+
+    if (obligationIds.length > 0) {
+      const { data, error } = await supabase
+        .from('payment_allocations')
+        .select('obligation_id, amount_allocated')
+        .in('obligation_id', obligationIds);
+
+      if (error) throw error;
+      for (const a of data || []) {
+        const prev = dashboardPaidByObligation.get(a.obligation_id) ?? 0n;
+        dashboardPaidByObligation.set(a.obligation_id, prev + toKobo(a.amount_allocated));
+      }
     }
-  }
 
-  let totalDueKobo = 0n;
-  let totalWaivedKobo = 0n;
-  let totalCollectedKobo = 0n;
-  const membershipsWithOutstanding = new Set();
+    let totalDueKobo = 0n;
+    let totalWaivedKobo = 0n;
+    let totalCollectedKobo = 0n;
+    const membershipsWithOutstanding = new Set();
 
-  for (const obligation of allObligations || []) {
-    const dueKobo = toKobo(obligation.amount_due);
-    const waivedKobo = toKobo(obligation.amount_waived ?? 0);
-    const paidKobo = dashboardPaidByObligation.get(obligation.id) ?? 0n;
+    for (const obligation of allObligations || []) {
+      const dueKobo = toKobo(obligation.amount_due);
+      const waivedKobo = toKobo(obligation.amount_waived ?? 0);
+      const paidKobo = dashboardPaidByObligation.get(obligation.id) ?? 0n;
 
-    totalDueKobo += dueKobo;
-    totalWaivedKobo += waivedKobo;
-    totalCollectedKobo += paidKobo;
+      totalDueKobo += dueKobo;
+      totalWaivedKobo += waivedKobo;
+      totalCollectedKobo += paidKobo;
 
-    if (dueKobo - paidKobo - waivedKobo > 0n) {
-      membershipsWithOutstanding.add(obligation.membership_id);
+      if (dueKobo - paidKobo - waivedKobo > 0n) {
+        membershipsWithOutstanding.add(obligation.membership_id);
+      }
     }
-  }
 
-  const totalNetDueKobo = totalDueKobo - totalWaivedKobo;
-  const totalOutstandingKobo = totalNetDueKobo - totalCollectedKobo;
+    const totalNetDueKobo = totalDueKobo - totalWaivedKobo;
+    const totalOutstandingKobo = totalNetDueKobo - totalCollectedKobo;
 
-  return {
-    currentMonth: targetMonth,
-    activeMembers: activeMembersCount ?? 0,
-    membersWithOutstandingDues: membershipsWithOutstanding.size,
-    monthlyPerformance: {
-      financials: monthlyAnalytics.financials,
-      compliance: monthlyAnalytics.compliance,
-    },
-    overallFinancials: {
+    overallFinancials = {
       totalAmountDue: fromKobo(totalNetDueKobo < 0n ? 0n : totalNetDueKobo),
       totalAmountWaived: fromKobo(totalWaivedKobo),
       totalAmountCollected: fromKobo(totalCollectedKobo),
       totalOutstanding: fromKobo(totalOutstandingKobo < 0n ? 0n : totalOutstandingKobo),
+    };
+    membersWithOutstandingCount = membershipsWithOutstanding.size;
+  }
+
+  return {
+    currentMonth: targetMonth,
+    activeMembers: activeMembersCount ?? 0,
+    membersWithOutstandingDues: membersWithOutstandingCount,
+    monthlyPerformance: {
+      financials: monthlyAnalytics.financials,
+      compliance: monthlyAnalytics.compliance,
     },
+    overallFinancials,
     recentPayments: (recentPayments || []).map((payment) => ({
       id: payment.id,
       stateCode: payment.memberships.members.state_code,

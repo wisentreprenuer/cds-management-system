@@ -38,13 +38,27 @@ export async function authenticateUser(req, res, next) {
       tokenUserCache.delete(token);
     }
 
-    const { data, error } = await supabase.auth.getUser(token);
+    const { data: claimsData, error: claimsError } = await supabase.auth.getClaims(token);
 
-    if (error || !data.user) {
-      return res.status(401).json({
-        status: 'error',
-        message: 'Invalid or expired authentication token.',
-      });
+    let user = null;
+    if (!claimsError && claimsData?.claims?.sub) {
+      const claims = claimsData.claims;
+      user = {
+        id: claims.sub,
+        email: claims.email ?? null,
+        user_metadata: claims.user_metadata ?? {},
+        app_metadata: claims.app_metadata ?? {},
+        role: claims.role ?? 'authenticated',
+      };
+    } else {
+      const { data, error } = await supabase.auth.getUser(token);
+      if (error || !data?.user) {
+        return res.status(401).json({
+          status: 'error',
+          message: 'Invalid or expired authentication token.',
+        });
+      }
+      user = data.user;
     }
 
     const jwtExpMs = getJwtExpiryMs(token);
@@ -57,10 +71,10 @@ export async function authenticateUser(req, res, next) {
         const firstKey = tokenUserCache.keys().next().value;
         if (firstKey) tokenUserCache.delete(firstKey);
       }
-      tokenUserCache.set(token, { user: data.user, expiresAt: cacheUntil });
+      tokenUserCache.set(token, { user, expiresAt: cacheUntil });
     }
 
-    req.user = data.user;
+    req.user = user;
 
     next();
   } catch (error) {

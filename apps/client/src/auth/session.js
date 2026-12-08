@@ -2,6 +2,40 @@ import { supabase, isSupabaseConfigured } from '../config/supabase.js';
 import { api, clearApiCache, setUnauthorizedHandler } from '../api/client.js';
 
 const STORAGE_GROUP_KEY = 'cds_selected_group_id';
+const STORAGE_CONTEXT_CACHE_KEY = 'cds_admin_context_cache';
+
+function readCachedContext(userId) {
+  if (!userId) return null;
+  try {
+    const raw = localStorage.getItem(STORAGE_CONTEXT_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed?.userId !== userId) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedContext(userId, profile, groups) {
+  if (!userId) return;
+  try {
+    localStorage.setItem(
+      STORAGE_CONTEXT_CACHE_KEY,
+      JSON.stringify({ userId, profile, groups })
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function clearCachedContext() {
+  try {
+    localStorage.removeItem(STORAGE_CONTEXT_CACHE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export const authState = {
   initialized: false,
@@ -70,6 +104,7 @@ export async function refreshAdminContext({ force = false } = {}) {
       authState.profile = res.data.profile;
       authState.groups = res.data.groups || [];
       loadedForUserId = targetUserId;
+      writeCachedContext(targetUserId, authState.profile, authState.groups);
       if (
         authState.groups.length > 0 &&
         !authState.groups.some((g) => g.groupId === authState.selectedGroupId)
@@ -100,6 +135,7 @@ export async function initAuth() {
     authState.groups = [];
     loadedForUserId = null;
     inflightContextPromise = null;
+    clearCachedContext();
     notify();
     if (!window.location.hash.startsWith('#/lookup')) {
       window.location.hash = '#/login';
@@ -136,10 +172,22 @@ export async function initAuth() {
 
   authState.user = session?.user ?? null;
   if (authState.user) {
-    await refreshAdminContext();
+    const cached = readCachedContext(authState.user.id);
+    if (cached && cached.profile) {
+      authState.profile = cached.profile;
+      authState.groups = cached.groups || [];
+      authState.initialized = true;
+      notify();
+      void refreshAdminContext({ force: true }).then(notify);
+    } else {
+      await refreshAdminContext();
+      authState.initialized = true;
+      notify();
+    }
+  } else {
+    authState.initialized = true;
+    notify();
   }
-  authState.initialized = true;
-  notify();
 
   supabase.auth.onAuthStateChange((event, nextSession) => {
     if (event === 'PASSWORD_RECOVERY') {
@@ -176,7 +224,7 @@ export async function signIn(email, password) {
   });
   if (error) throw error;
   authState.user = data.user;
-  await refreshAdminContext({ force: true });
+  await refreshAdminContext();
   notify();
   return data;
 }
@@ -229,5 +277,6 @@ export async function signOut() {
   authState.groups = [];
   loadedForUserId = null;
   inflightContextPromise = null;
+  clearCachedContext();
   notify();
 }

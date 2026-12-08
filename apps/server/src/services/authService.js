@@ -53,7 +53,49 @@ async function ensureProfile(user) {
 }
 
 export async function getAuthenticatedAdminContext(user) {
-  const profile = await ensureProfile(user);
+  const { data: existingProfile, error: profileFetchError } = await supabase
+    .from('profiles')
+    .select(
+      `
+        id,
+        member_id,
+        full_name,
+        is_platform_admin,
+        members (
+          memberships (
+            id,
+            cds_group_id,
+            status,
+            cds_group_admins (
+              role,
+              granted_at,
+              revoked_at
+            ),
+            cds_groups (
+              id,
+              name,
+              description,
+              lga_id,
+              lgas (
+                name,
+                states (
+                  name
+                )
+              )
+            )
+          )
+        )
+      `
+    )
+    .eq('id', user.id)
+    .maybeSingle();
+
+  if (profileFetchError) throw profileFetchError;
+
+  let profile = existingProfile;
+  if (!profile || (!profile.is_platform_admin && isConfiguredPlatformAdminEmail(user.email))) {
+    profile = await ensureProfile(user);
+  }
 
   if (!profile) {
     return {
@@ -115,43 +157,12 @@ export async function getAuthenticatedAdminContext(user) {
     };
   }
 
-  const { data: memberships, error: membershipError } = await supabase
-    .from('memberships')
-    .select(
-      `
-        id,
-        cds_group_id,
-        status,
-        cds_group_admins!inner (
-          role,
-          granted_at,
-          revoked_at
-        ),
-        cds_groups!inner (
-          id,
-          name,
-          description,
-          lga_id,
-          lgas (
-            name,
-            states (
-              name
-            )
-          )
-        )
-      `
-    )
-    .eq('member_id', profile.member_id)
-    .eq('status', 'active')
-    .is('cds_group_admins.revoked_at', null);
-
-  if (membershipError) throw membershipError;
-
-  const groups = (memberships || [])
+  const memberships = profile.members?.memberships || [];
+  const groups = memberships
+    .filter((m) => m.status === 'active' && m.cds_groups)
     .map((m) => {
-      const admin = Array.isArray(m.cds_group_admins)
-        ? m.cds_group_admins[0]
-        : m.cds_group_admins;
+      const admins = m.cds_group_admins || [];
+      const admin = admins.find((a) => a.revoked_at === null);
       if (!admin) return null;
 
       return {

@@ -676,6 +676,7 @@ async function renderApp() {
     window.location.search,
     authState.user?.id || '',
     selectedGroup?.groupId || '',
+    selectedGroup?.role || '',
     authState.groups.length,
     authState.needsPasswordSetup ? '1' : '0',
     authState.error || '',
