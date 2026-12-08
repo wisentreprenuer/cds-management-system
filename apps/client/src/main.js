@@ -678,6 +678,7 @@ async function renderApp() {
     selectedGroup?.groupId || '',
     selectedGroup?.role || '',
     authState.groups.length,
+    authState.contextLoading ? '1' : '0',
     authState.needsPasswordSetup ? '1' : '0',
     authState.error || '',
   ].join('|');
@@ -740,6 +741,10 @@ async function renderApp() {
   }
 
   if (!group) {
+    if (authState.contextLoading) {
+      content.innerHTML = renderLoading('Loading your CDS workspace...', 'dashboard');
+      return;
+    }
     if (authState.profile?.isPlatformAdmin) {
       window.location.hash = '#/platform';
       return;

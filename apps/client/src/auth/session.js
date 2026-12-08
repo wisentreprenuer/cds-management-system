@@ -39,6 +39,7 @@ function clearCachedContext() {
 
 export const authState = {
   initialized: false,
+  contextLoading: false,
   user: null,
   profile: null,
   groups: [],
@@ -99,6 +100,7 @@ export async function refreshAdminContext({ force = false } = {}) {
   }
 
   inflightContextPromise = (async () => {
+    authState.contextLoading = true;
     try {
       const res = await api.getMyGroups();
       authState.profile = res.data.profile;
@@ -118,6 +120,7 @@ export async function refreshAdminContext({ force = false } = {}) {
       authState.groups = [];
       loadedForUserId = null;
     } finally {
+      authState.contextLoading = false;
       inflightContextPromise = null;
     }
   })();
@@ -180,9 +183,10 @@ export async function initAuth() {
       notify();
       void refreshAdminContext({ force: true }).then(notify);
     } else {
-      await refreshAdminContext();
+      authState.contextLoading = true;
       authState.initialized = true;
       notify();
+      void refreshAdminContext().then(notify);
     }
   } else {
     authState.initialized = true;
@@ -224,8 +228,17 @@ export async function signIn(email, password) {
   });
   if (error) throw error;
   authState.user = data.user;
-  await refreshAdminContext();
-  notify();
+  const cached = readCachedContext(data.user.id);
+  if (cached && cached.profile) {
+    authState.profile = cached.profile;
+    authState.groups = cached.groups || [];
+    notify();
+    void refreshAdminContext({ force: true }).then(notify);
+  } else {
+    authState.contextLoading = true;
+    notify();
+    void refreshAdminContext().then(notify);
+  }
   return data;
 }
 
