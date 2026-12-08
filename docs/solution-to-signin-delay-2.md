@@ -47,3 +47,11 @@ These are sequential and could be collapsed into a single query/RPC.
 2. Watch the server console for `[perf] ... ms` entries (requests ≥200ms).
 3. If the dashboard endpoint is still slow on a large group, item 1 is the cause.
 4. Hard-reload while signed in to confirm item 4 (blocked initial paint).
+
+---
+
+## Operational Note — JWT Signing Mode (Verified)
+
+- **Signing Key:** Asymmetric ECC (`kty: "EC"`, `alg: "ES256"`) served from `/auth/v1/.well-known/jwks.json` (verified HTTP 200).
+- **Behavior:** `supabase.auth.getClaims(token)` in `apps/server/src/middleware/authenticateUser.js` verifies access tokens locally against the cached JWKS without calling `auth.getUser(token)` over the network. The `getUser(token)` fallback only runs if `getClaims` errors.
+- **If latency regresses:** Check server `[perf]` logs; if `getUser` fallback is firing, verify the Supabase project still publishes `ES256` keys at `/auth/v1/.well-known/jwks.json` and that `tokenUserCache` (60s TTL) is warm.
