@@ -169,6 +169,11 @@ export const api = {
       method: 'POST',
       body: { obligationIds },
     }),
+  updateObligationStatus: (groupId, membershipId, obligationId, status) =>
+    apiRequest(`/api/groups/${groupId}/members/${membershipId}/obligations/${obligationId}/status`, {
+      method: 'PATCH',
+      body: { status },
+    }),
   registerMember: (groupId, body) =>
     apiRequest(`/api/groups/${groupId}/members`, { method: 'POST', body }),
   updateMember: (groupId, membershipId, body) =>
@@ -225,6 +230,8 @@ export const api = {
   // AI Assist
   aiAssistRun: (groupId, body) =>
     apiRequest(`/api/groups/${groupId}/ai-assist/run`, { method: 'POST', body }),
+  aiAssistReverse: (groupId, body) =>
+    apiRequest(`/api/groups/${groupId}/ai-assist/reverse`, { method: 'POST', body }),
   aiParseBulkPayments: (groupId, body) =>
     apiRequest(`/api/groups/${groupId}/payments/ai-parse`, { method: 'POST', body }),
   aiExecuteBulkPayments: (groupId, items) =>

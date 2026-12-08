@@ -35,7 +35,7 @@ function isDarkMode() {
 
 function initTheme() {
   const saved = localStorage.getItem('cds_theme');
-  const shouldBeDark = saved !== 'light';
+  const shouldBeDark = saved === 'dark';
   document.documentElement.classList.toggle('dark', shouldBeDark);
 }
 

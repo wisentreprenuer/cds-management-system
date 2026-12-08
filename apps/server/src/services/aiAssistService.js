@@ -2,7 +2,7 @@ import { supabase } from '../config/supabase.js';
 import { toKobo, fromKobo } from '../utils/money.js';
 import { normalizeCallUpNumber, normalizeFullName } from '../utils/format.js';
 import { parseAiAssistText, parsePaymentTextWithAI } from './aiProviderService.js';
-import { registerMember } from './memberService.js';
+import { registerMember, updateMemberObligationStatus } from './memberService.js';
 import { recordPayment } from './paymentService.js';
 
 const MONTH_REGEX = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -12,6 +12,7 @@ const VALID_PAYMENT_METHODS = new Set(['bank_transfer', 'cash', 'pos']);
 export const AI_ASSIST_INTENT_ROLES = {
   register_members: ['admin', 'president', 'vice_president', 'secretary'],
   record_payments: ['treasurer', 'payment_recorder'],
+  update_dues_status: ['treasurer', 'payment_recorder'],
 };
 
 export function assertRoleCanExecuteIntent(role, intent) {
@@ -22,7 +23,12 @@ export function assertRoleCanExecuteIntent(role, intent) {
     throw err;
   }
   if (!allowedRoles.includes(role)) {
-    const label = intent === 'register_members' ? 'register members' : 'record payments';
+    const label =
+      intent === 'register_members'
+        ? 'register members'
+        : intent === 'update_dues_status'
+          ? 'update dues status'
+          : 'record payments';
     const err = new Error(
       `Your role (${role}) is not authorized to ${label}. Allowed roles: ${allowedRoles.join(', ')}.`
     );
@@ -222,6 +228,33 @@ export async function validateAndPreviewBulkPayments({
         billingPeriod: null,
         amount: fromKobo(outstandingKobo),
       });
+    }
+
+    if (raw?.payAllOutstanding === true && months.length === 0 && customDueNames.length === 0) {
+      for (const obligation of obligations || []) {
+        const paidKobo = existingAllocations
+          .filter((a) => a.obligation_id === obligation.id)
+          .reduce((sum, a) => sum + toKobo(a.amount_allocated), 0n);
+
+        const batchAllocatedKobo = pendingAllocationsKobo.get(obligation.id) ?? 0n;
+        const dueKobo = toKobo(obligation.amount_due);
+        const waivedKobo = toKobo(obligation.amount_waived ?? 0);
+        const outstandingKobo = dueKobo - paidKobo - waivedKobo - batchAllocatedKobo;
+
+        if (outstandingKobo <= 0n) continue;
+
+        totalSuggestedKobo += outstandingKobo;
+        matchedAllocations.push({
+          obligationId: obligation.id,
+          dueName: obligation.dues.name,
+          billingPeriod: obligation.billing_period || null,
+          amount: fromKobo(outstandingKobo),
+        });
+      }
+
+      if (matchedAllocations.length === 0) {
+        warnings.push('All obligations for this member are already settled or waived.');
+      }
     }
 
     let finalAmountKobo = totalSuggestedKobo;
@@ -565,6 +598,202 @@ export async function runAiAssistTask({
     };
   }
 
+  if (aiResult.intent === 'update_dues_status') {
+    const entries = Array.isArray(aiResult.entries) ? aiResult.entries : [];
+    const items = [];
+    let executedCount = 0;
+    let skippedCount = 0;
+    let failedCount = 0;
+
+    for (const raw of entries) {
+      const stateCode = typeof raw?.stateCode === 'string' ? raw.stateCode.trim().toUpperCase() : '';
+      const targetStatus = ['waived', 'unpaid', 'paid'].includes(raw?.targetStatus)
+        ? raw.targetStatus
+        : 'waived';
+      const months = Array.isArray(raw?.months)
+        ? raw.months.map((m) => String(m || '').trim()).filter((m) => MONTH_REGEX.test(m))
+        : [];
+      const customDueNames = Array.isArray(raw?.customDueNames)
+        ? raw.customDueNames.map((n) => String(n || '').trim().toLowerCase()).filter(Boolean)
+        : [];
+      const applyToAll = raw?.applyToAll === true || (months.length === 0 && customDueNames.length === 0);
+
+      if (!stateCode) {
+        skippedCount++;
+        items.push({
+          stateCode: '—',
+          targetStatus,
+          executionStatus: 'skipped',
+          errors: ['Missing State Code.'],
+        });
+        continue;
+      }
+
+      const { data: member, error: memberErr } = await supabase
+        .from('members')
+        .select('id, state_code, full_name')
+        .eq('state_code', stateCode)
+        .maybeSingle();
+
+      if (memberErr || !member) {
+        failedCount++;
+        items.push({
+          stateCode,
+          targetStatus,
+          executionStatus: 'failed',
+          errors: [`Member with State Code "${stateCode}" not found.`],
+        });
+        continue;
+      }
+
+      const { data: membership, error: memErr } = await supabase
+        .from('memberships')
+        .select('id')
+        .eq('member_id', member.id)
+        .eq('cds_group_id', groupId)
+        .eq('status', 'active')
+        .maybeSingle();
+
+      if (memErr || !membership) {
+        failedCount++;
+        items.push({
+          stateCode,
+          fullName: member.full_name,
+          targetStatus,
+          executionStatus: 'failed',
+          errors: ['No active membership found in this CDS group.'],
+        });
+        continue;
+      }
+
+      const { data: obligations, error: obErr } = await supabase
+        .from('payment_obligations')
+        .select(
+          'id, billing_period, amount_due, amount_waived, dues!inner(name, due_type), payment_allocations(amount_allocated)'
+        )
+        .eq('membership_id', membership.id);
+
+      if (obErr) {
+        failedCount++;
+        items.push({
+          stateCode,
+          fullName: member.full_name,
+          targetStatus,
+          executionStatus: 'failed',
+          errors: [obErr.message],
+        });
+        continue;
+      }
+
+      const matched = (obligations || []).filter((ob) => {
+        if (applyToAll) return true;
+        if (ob.dues.due_type === 'monthly' && ob.billing_period) {
+          return months.includes(ob.billing_period.slice(0, 7));
+        }
+        if (ob.dues.due_type === 'custom') {
+          return customDueNames.includes(String(ob.dues.name || '').trim().toLowerCase());
+        }
+        return false;
+      });
+
+      if (matched.length === 0) {
+        skippedCount++;
+        items.push({
+          stateCode,
+          fullName: member.full_name,
+          targetStatus,
+          executionStatus: 'skipped',
+          warnings: ['No matching dues obligations found.'],
+        });
+        continue;
+      }
+
+      try {
+        const updatedObligations = [];
+        const warnings = [];
+        for (const ob of matched) {
+          const dueKobo = toKobo(ob.amount_due, 'Obligation amount');
+          const waivedKobo = toKobo(ob.amount_waived ?? 0, 'Waived amount');
+          const paidKobo = (ob.payment_allocations || []).reduce(
+            (sum, a) => sum + toKobo(a.amount_allocated ?? 0, 'Allocated amount'),
+            0n
+          );
+          const outstandingKobo = dueKobo - paidKobo - waivedKobo;
+          let currentStatus = 'unpaid';
+          if (outstandingKobo <= 0n) {
+            currentStatus = paidKobo === 0n ? 'waived' : 'paid';
+          } else if (paidKobo > 0n) {
+            currentStatus = 'partially_paid';
+          }
+
+          if (currentStatus === targetStatus) {
+            warnings.push(
+              `${ob.dues.name}${ob.billing_period ? ` (${ob.billing_period.slice(0, 7)})` : ''} is already ${targetStatus}.`
+            );
+            continue;
+          }
+
+          await updateMemberObligationStatus({
+            groupId,
+            membershipId: membership.id,
+            obligationId: ob.id,
+            status: targetStatus,
+            actorId,
+          });
+          updatedObligations.push({
+            obligationId: ob.id,
+            dueName: ob.dues.name,
+            billingPeriod: ob.billing_period || null,
+            targetStatus,
+          });
+        }
+
+        if (updatedObligations.length === 0) {
+          skippedCount++;
+          items.push({
+            stateCode,
+            fullName: member.full_name,
+            targetStatus,
+            executionStatus: 'skipped',
+            warnings,
+          });
+        } else {
+          executedCount++;
+          items.push({
+            stateCode,
+            fullName: member.full_name,
+            membershipId: membership.id,
+            targetStatus,
+            updatedObligations,
+            warnings,
+            executionStatus: 'executed',
+          });
+        }
+      } catch (err) {
+        failedCount++;
+        items.push({
+          stateCode,
+          fullName: member.full_name,
+          targetStatus,
+          executionStatus: 'failed',
+          executionMessage: err.message,
+        });
+      }
+    }
+
+    return {
+      intent: aiResult.intent,
+      provider: aiResult.provider,
+      summary: {
+        totalParsed: entries.length,
+        executedCount,
+        skippedCount,
+        failedCount,
+      },
+      items,
+    };
+  }
+
   const preview = await validateAndPreviewBulkPayments({
     groupId,
     rawEntries: aiResult.entries,
@@ -598,6 +827,7 @@ export async function runAiAssistTask({
     const execResult = execution.results[execCursor++];
     return {
       ...item,
+      paymentId: execResult?.paymentId || null,
       executionStatus: execResult?.status === 'success' ? 'executed' : 'failed',
       executionMessage: execResult?.message || null,
     };
@@ -614,4 +844,119 @@ export async function runAiAssistTask({
     },
     items,
   };
+}
+
+export async function reverseAiAssistAction({
+  groupId,
+  role,
+  actorId,
+  intent,
+  paymentId,
+  stateCode,
+}) {
+  assertRoleCanExecuteIntent(role, intent);
+
+  if (intent === 'record_payments') {
+    if (!paymentId) {
+      const err = new Error('paymentId is required to reverse a payment.');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const { data: payment, error: fetchError } = await supabase
+      .from('payments')
+      .select('id, memberships!inner(cds_group_id)')
+      .eq('id', paymentId)
+      .eq('memberships.cds_group_id', groupId)
+      .maybeSingle();
+
+    if (fetchError) throw fetchError;
+    if (!payment) {
+      const err = new Error('Payment not found in this CDS group.');
+      err.statusCode = 404;
+      throw err;
+    }
+
+    const { error: allocDelError } = await supabase
+      .from('payment_allocations')
+      .delete()
+      .eq('payment_id', paymentId);
+    if (allocDelError) throw allocDelError;
+
+    const { error: payDelError } = await supabase
+      .from('payments')
+      .delete()
+      .eq('id', paymentId);
+    if (payDelError) throw payDelError;
+
+    if (actorId) {
+      await supabase
+        .from('audit_logs')
+        .insert({
+          cds_group_id: groupId,
+          actor_id: actorId,
+          action: 'ai_payment_reversed',
+          entity_type: 'payment',
+          entity_id: paymentId,
+        })
+        .catch(() => {});
+    }
+
+    return { reversed: true, intent, paymentId };
+  }
+
+  if (intent === 'register_members') {
+    const normalizedCode = typeof stateCode === 'string' ? stateCode.trim().toUpperCase() : '';
+    if (!normalizedCode) {
+      const err = new Error('stateCode is required to reverse a member registration.');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const { data: membership, error: memberFetchError } = await supabase
+      .from('memberships')
+      .select('id, members!inner(state_code)')
+      .eq('cds_group_id', groupId)
+      .eq('members.state_code', normalizedCode)
+      .maybeSingle();
+
+    if (memberFetchError) throw memberFetchError;
+    if (!membership) {
+      const err = new Error('Member registration not found in this CDS group.');
+      err.statusCode = 404;
+      throw err;
+    }
+
+    const { error: obDelError } = await supabase
+      .from('payment_obligations')
+      .delete()
+      .eq('membership_id', membership.id);
+    if (obDelError) throw obDelError;
+
+    const { error: memDelError } = await supabase
+      .from('memberships')
+      .delete()
+      .eq('id', membership.id);
+    if (memDelError) throw memDelError;
+
+    if (actorId) {
+      await supabase
+        .from('audit_logs')
+        .insert({
+          cds_group_id: groupId,
+          actor_id: actorId,
+          action: 'ai_member_reversed',
+          entity_type: 'membership',
+          entity_id: membership.id,
+          new_values: { state_code: normalizedCode },
+        })
+        .catch(() => {});
+    }
+
+    return { reversed: true, intent, stateCode: normalizedCode };
+  }
+
+  const err = new Error(`Unsupported intent "${intent}" for reversal.`);
+  err.statusCode = 400;
+  throw err;
 }

@@ -61,19 +61,9 @@ export async function renderPaymentsView(container, group) {
 
           <div class="grid gap-4 lg:grid-cols-12 items-start">
             <div class="lg:col-span-5 grid gap-3 sm:grid-cols-3 lg:grid-cols-1">
-              <div class="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label for="pay-amount" class="block text-xs font-medium text-slate-700">Total Amount (₦) *</label>
-                  <input id="pay-amount" name="amountReceived" type="number" step="0.01" min="0.01" readonly required placeholder="0.00" class="mt-1 block w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-sm font-semibold text-slate-900" />
-                </div>
-                <div>
-                  <label for="pay-method" class="block text-xs font-medium text-slate-700">Payment Method</label>
-                  <select id="pay-method" name="paymentMethod" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm">
-                    <option value="bank_transfer">Bank Transfer</option>
-                    <option value="cash">Cash</option>
-                    <option value="pos">POS</option>
-                  </select>
-                </div>
+              <div>
+                <label for="pay-amount" class="block text-xs font-medium text-slate-700">Total Amount (₦) *</label>
+                <input id="pay-amount" name="amountReceived" type="number" step="0.01" min="0.01" readonly required placeholder="0.00" class="mt-1 block w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-sm font-semibold text-slate-900" />
               </div>
               <div>
                 <label for="pay-ref" class="block text-xs font-medium text-slate-700">Reference</label>
@@ -578,7 +568,7 @@ export async function renderPaymentsView(container, group) {
         await api.recordPayment(group.groupId, {
           stateCode: fd.get('stateCode'),
           amountReceived: Number(totalToPay.toFixed(2)),
-          paymentMethod: fd.get('paymentMethod'),
+          paymentMethod: 'bank_transfer',
           reference: fd.get('reference') || undefined,
           allocations,
         });

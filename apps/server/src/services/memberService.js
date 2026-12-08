@@ -505,3 +505,131 @@ export async function waiveMemberObligations({ groupId, membershipId, obligation
     obligationIds: waivedIds,
   };
 }
+
+export async function updateMemberObligationStatus({
+  groupId,
+  membershipId,
+  obligationId,
+  status,
+  actorId,
+}) {
+  const allowedStatuses = ['paid', 'unpaid', 'waived'];
+  if (!allowedStatuses.includes(status)) {
+    const err = new Error('Status must be one of: paid, unpaid, waived.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const { data: membership, error: memberError } = await supabase
+    .from('memberships')
+    .select('id, cds_group_id')
+    .eq('id', membershipId)
+    .eq('cds_group_id', groupId)
+    .maybeSingle();
+
+  if (memberError) throw memberError;
+  if (!membership) {
+    const err = new Error('Membership not found in this CDS group.');
+    err.statusCode = 404;
+    throw err;
+  }
+
+  const { data: obligation, error: obError } = await supabase
+    .from('payment_obligations')
+    .select('id, membership_id, amount_due, amount_waived, payment_allocations(id, amount_allocated)')
+    .eq('id', obligationId)
+    .eq('membership_id', membershipId)
+    .maybeSingle();
+
+  if (obError) throw obError;
+  if (!obligation) {
+    const err = new Error('Obligation not found for this member.');
+    err.statusCode = 404;
+    throw err;
+  }
+
+  const dueKobo = toKobo(obligation.amount_due, 'Obligation amount');
+  const paidKobo = (obligation.payment_allocations || []).reduce(
+    (sum, a) => sum + toKobo(a.amount_allocated ?? 0, 'Allocated amount'),
+    0n
+  );
+
+  if (status === 'waived') {
+    if ((obligation.payment_allocations || []).length > 0) {
+      const { error: delAllocError } = await supabase
+        .from('payment_allocations')
+        .delete()
+        .eq('obligation_id', obligationId);
+      if (delAllocError) throw delAllocError;
+    }
+
+    const { error: updateError } = await supabase
+      .from('payment_obligations')
+      .update({ amount_waived: fromKobo(dueKobo) })
+      .eq('id', obligationId);
+    if (updateError) throw updateError;
+  } else if (status === 'unpaid') {
+    if ((obligation.payment_allocations || []).length > 0) {
+      const { error: delAllocError } = await supabase
+        .from('payment_allocations')
+        .delete()
+        .eq('obligation_id', obligationId);
+      if (delAllocError) throw delAllocError;
+    }
+
+    const { error: updateError } = await supabase
+      .from('payment_obligations')
+      .update({ amount_waived: 0 })
+      .eq('id', obligationId);
+    if (updateError) throw updateError;
+  } else if (status === 'paid') {
+    if (toKobo(obligation.amount_waived ?? 0, 'Waived amount') !== 0n) {
+      const { error: updateError } = await supabase
+        .from('payment_obligations')
+        .update({ amount_waived: 0 })
+        .eq('id', obligationId);
+      if (updateError) throw updateError;
+    }
+
+    const remainingKobo = dueKobo - paidKobo;
+    if (remainingKobo > 0n) {
+      const { data: paymentRow, error: payError } = await supabase
+        .from('payments')
+        .insert({
+          membership_id: membershipId,
+          amount_received: fromKobo(remainingKobo),
+          payment_method: 'bank_transfer',
+          recorded_by: actorId,
+          received_at: new Date().toISOString(),
+        })
+        .select('id')
+        .single();
+
+      if (payError) throw payError;
+
+      const { error: allocError } = await supabase.from('payment_allocations').insert({
+        payment_id: paymentRow.id,
+        obligation_id: obligationId,
+        amount_allocated: fromKobo(remainingKobo),
+      });
+
+      if (allocError) throw allocError;
+    }
+  }
+
+  if (actorId) {
+    const { error: auditError } = await supabase.from('audit_logs').insert({
+      cds_group_id: groupId,
+      actor_id: actorId,
+      action: 'obligation_status_updated',
+      entity_type: 'payment_obligation',
+      entity_id: obligationId,
+      new_values: { membership_id: membershipId, status },
+    });
+    if (auditError) {
+      console.error('Failed to write audit log for obligation status update:', auditError.message);
+    }
+  }
+
+  return { obligationId, status };
+}

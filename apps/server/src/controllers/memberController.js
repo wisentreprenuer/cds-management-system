@@ -4,6 +4,7 @@ import {
   updateMemberDetails,
   clearMember,
   waiveMemberObligations,
+  updateMemberObligationStatus,
 } from '../services/memberService.js';
 
 function isValidIsoDate(dateString) {
@@ -232,6 +233,29 @@ export async function waiveMemberObligationsController(req, res, next) {
     return res.status(200).json({
       status: 'success',
       message: `Waived ${result.waivedCount} obligation(s) successfully.`,
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function updateObligationStatusController(req, res, next) {
+  try {
+    const { groupId, membershipId, obligationId } = req.params;
+    const { status } = req.body || {};
+
+    const result = await updateMemberObligationStatus({
+      groupId,
+      membershipId,
+      obligationId,
+      status,
+      actorId: req.user.id,
+    });
+
+    return res.status(200).json({
+      status: 'success',
+      message: `Obligation status updated to ${status}.`,
       data: result,
     });
   } catch (error) {

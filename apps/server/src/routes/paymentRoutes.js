@@ -26,6 +26,7 @@ import {
   aiParseBulkPaymentController,
   aiExecuteBulkPaymentController,
   aiAssistRunController,
+  aiAssistReverseController,
 } from '../controllers/aiAssistController.js';
 
 const router = Router();
@@ -98,6 +99,13 @@ router.post(
   authenticateUser,
   authorizeGroupRole('admin', 'president', 'vice_president', 'secretary', 'treasurer', 'payment_recorder'),
   aiAssistRunController
+);
+
+router.post(
+  '/groups/:groupId/ai-assist/reverse',
+  authenticateUser,
+  authorizeGroupRole('admin', 'president', 'vice_president', 'secretary', 'treasurer', 'payment_recorder'),
+  aiAssistReverseController
 );
 
 router.post(

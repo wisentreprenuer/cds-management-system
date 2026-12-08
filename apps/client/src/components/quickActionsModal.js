@@ -250,19 +250,9 @@ export function openQuickPaymentModal(group, onSuccess) {
           </div>
         </div>
 
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label for="qp-amount" class="block text-sm font-medium text-slate-700">Total Amount (₦) *</label>
-            <input id="qp-amount" name="amountReceived" type="number" step="0.01" min="0.01" readonly required placeholder="0.00" class="mt-1 block w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-900" />
-          </div>
-          <div>
-            <label for="qp-method" class="block text-sm font-medium text-slate-700">Method</label>
-            <select id="qp-method" name="paymentMethod" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
-              <option value="bank_transfer">Bank Transfer</option>
-              <option value="cash">Cash</option>
-              <option value="pos">POS</option>
-            </select>
-          </div>
+        <div>
+          <label for="qp-amount" class="block text-sm font-medium text-slate-700">Total Amount (₦) *</label>
+          <input id="qp-amount" name="amountReceived" type="number" step="0.01" min="0.01" readonly required placeholder="0.00" class="mt-1 block w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-900" />
         </div>
 
         <div>
@@ -490,7 +480,7 @@ export function openQuickPaymentModal(group, onSuccess) {
       await api.recordPayment(group.groupId, {
         stateCode: fd.get('stateCode'),
         amountReceived: Number(fd.get('amountReceived')),
-        paymentMethod: fd.get('paymentMethod'),
+        paymentMethod: 'bank_transfer',
         reference: fd.get('reference') || undefined,
         allocations,
       });

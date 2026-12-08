@@ -2,6 +2,7 @@ import {
   parseBulkPayments,
   executeApprovedBulkPayments,
   runAiAssistTask,
+  reverseAiAssistAction,
 } from '../services/aiAssistService.js';
 
 export async function aiParseBulkPaymentController(req, res, next) {
@@ -96,11 +97,39 @@ export async function aiAssistRunController(req, res, next) {
     });
 
     const actionNoun =
-      result.intent === 'register_members' ? 'member registration(s)' : 'payment(s)';
+      result.intent === 'register_members'
+        ? 'member registration(s)'
+        : result.intent === 'update_dues_status'
+          ? 'dues update(s)'
+          : 'payment(s)';
 
     return res.status(200).json({
       status: 'success',
-      message: `AI Assist completed ${result.summary.executedCount} ${actionNoun} (${result.summary.skippedCount} skipped, ${result.summary.failedCount} failed).`,
+      message: `AI Assist finished: ${result.summary.executedCount} ${actionNoun} successful, ${result.summary.skippedCount} duplicate/skipped, ${result.summary.failedCount} failed.`,
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function aiAssistReverseController(req, res, next) {
+  try {
+    const { groupId } = req.params;
+    const { intent, paymentId, stateCode } = req.body || {};
+
+    const result = await reverseAiAssistAction({
+      groupId,
+      role: req.groupAdmin?.role,
+      actorId: req.user.id,
+      intent,
+      paymentId,
+      stateCode,
+    });
+
+    return res.status(200).json({
+      status: 'success',
+      message: 'Action reversed successfully.',
       data: result,
     });
   } catch (error) {

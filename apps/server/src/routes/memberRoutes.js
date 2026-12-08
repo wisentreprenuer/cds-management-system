@@ -6,6 +6,7 @@ import {
   updateMemberController,
   clearMemberController,
   waiveMemberObligationsController,
+  updateObligationStatusController,
 } from '../controllers/memberController.js';
 import { authenticateUser } from '../middleware/authenticateUser.js';
 import { authorizeGroupRole } from '../middleware/authorizeGroupRole.js';
@@ -71,6 +72,13 @@ router.post(
   authenticateUser,
   authorizeGroupRole('treasurer', 'payment_recorder'),
   waiveMemberObligationsController
+);
+
+router.patch(
+  '/groups/:groupId/members/:membershipId/obligations/:obligationId/status',
+  authenticateUser,
+  authorizeGroupRole('treasurer', 'payment_recorder'),
+  updateObligationStatusController
 );
 
 export default router;

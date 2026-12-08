@@ -255,7 +255,30 @@ export async function renderMemberDetailView(container, group, membershipId) {
                         <td class="px-4 py-3 font-medium text-slate-900">${escapeHtml(o.dueName)}</td>
                         <td class="px-4 py-3 text-slate-600">${escapeHtml(o.billingPeriod || formatDate(o.dueDate))}</td>
                         <td class="px-4 py-3">${escapeHtml(formatNetDue(o.amountDue, o.amountWaived))}</td>
-                        <td class="px-4 py-3">${statusBadge(o.status)}</td>
+                        <td class="px-4 py-3">
+                          <div class="flex flex-wrap items-center gap-1.5">
+                            ${statusBadge(o.status)}
+                            ${
+                              canRecord
+                                ? `<button
+                                    type="button"
+                                    aria-label="Change status for ${escapeHtml(o.dueName)}"
+                                    title="Change status"
+                                    data-obligation-id="${escapeHtml(o.id)}"
+                                    data-due-name="${escapeHtml(o.dueName)}"
+                                    data-due-period="${escapeHtml(o.billingPeriod || formatDate(o.dueDate))}"
+                                    data-current-status="${escapeHtml(o.status)}"
+                                    class="ob-edit-status-btn inline-flex items-center justify-center rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-teal-700 transition"
+                                  >
+                                    <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                      <path d="M12 20h9" />
+                                      <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z" />
+                                    </svg>
+                                  </button>`
+                                : ''
+                            }
+                          </div>
+                        </td>
                       </tr>
                     `;
                       })
@@ -415,6 +438,98 @@ export async function renderMemberDetailView(container, group, membershipId) {
             markPaidBtn.disabled = false;
             markPaidBtn.textContent = multiActionLabel;
           }
+        });
+      }
+
+      if (canRecord) {
+        let statusDialog = container.querySelector('#ob-status-dialog');
+        if (!statusDialog) {
+          statusDialog = document.createElement('dialog');
+          statusDialog.id = 'ob-status-dialog';
+          statusDialog.setAttribute('closedby', 'any');
+          statusDialog.className =
+            'modal-pop m-auto w-full max-w-xs rounded-2xl border border-slate-200 bg-white p-5 shadow-xl backdrop:bg-slate-900/50';
+          container.appendChild(statusDialog);
+        }
+
+        const statusOptions = [
+          { value: 'paid', label: 'Paid', currentText: 'text-emerald-700' },
+          { value: 'unpaid', label: 'Unpaid', currentText: 'text-rose-700' },
+          { value: 'waived', label: 'Waived', currentText: 'text-sky-700' },
+        ];
+
+        container.querySelectorAll('.ob-edit-status-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const obligationId = btn.dataset.obligationId;
+            const dueName = btn.dataset.dueName || 'Obligation';
+            const duePeriod = btn.dataset.duePeriod || '';
+            const currentStatus = btn.dataset.currentStatus || '';
+
+            statusDialog.innerHTML = `
+              <div class="space-y-4">
+                <div>
+                  <h4 class="text-sm font-bold text-slate-900">Change Status</h4>
+                  <p class="mt-0.5 text-xs font-medium text-slate-700">${escapeHtml(d.members.full_name || 'Member')} · ${escapeHtml(d.members.state_code)}</p>
+                  <p class="mt-0.5 text-xs text-slate-500">${escapeHtml(dueName)}${duePeriod ? ` (${escapeHtml(duePeriod)})` : ''}</p>
+                </div>
+                <div class="space-y-2">
+                  ${statusOptions
+                    .map((opt) => {
+                      const isCurrent = opt.value === currentStatus;
+                      const textClass = isCurrent ? opt.currentText : 'text-slate-800';
+                      return `
+                        <button
+                          type="button"
+                          data-target-status="${opt.value}"
+                          ${isCurrent ? 'disabled' : ''}
+                          class="ob-status-option flex w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-semibold ${textClass} hover:bg-slate-100 transition disabled:cursor-default"
+                        >
+                          <span>${opt.label}</span>
+                          ${isCurrent ? '<span class="text-[11px] font-medium">Current</span>' : ''}
+                        </button>
+                      `;
+                    })
+                    .join('')}
+                </div>
+                <div class="flex justify-end pt-1">
+                  <button id="ob-status-cancel-btn" type="button" class="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">Cancel</button>
+                </div>
+              </div>
+            `;
+
+            statusDialog.querySelector('#ob-status-cancel-btn')?.addEventListener('click', () => {
+              statusDialog.close();
+            });
+
+            statusDialog.querySelectorAll('.ob-status-option').forEach((optBtn) => {
+              optBtn.addEventListener('click', async () => {
+                const nextStatus = optBtn.dataset.targetStatus;
+                if (!obligationId || !nextStatus || nextStatus === currentStatus) return;
+
+                statusDialog.querySelectorAll('.ob-status-option').forEach((b) => {
+                  b.disabled = true;
+                });
+                optBtn.querySelector('span').textContent = 'Updating...';
+
+                try {
+                  await api.updateObligationStatus(
+                    group.groupId,
+                    membershipId,
+                    obligationId,
+                    nextStatus
+                  );
+                  statusDialog.close();
+                  showToast(`Obligation marked as ${nextStatus}.`);
+                  await load();
+                } catch (error) {
+                  showToast(error.message, 'error');
+                  statusDialog.close();
+                }
+              });
+            });
+
+            statusDialog.showModal();
+          });
         });
       }
 
