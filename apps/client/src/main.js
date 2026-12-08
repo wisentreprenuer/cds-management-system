@@ -661,6 +661,8 @@ function renderShell(route, group) {
   return app.querySelector('#view-content');
 }
 
+let lastRenderedKey = null;
+
 async function renderApp() {
   if (!authState.initialized) {
     app.innerHTML = renderLoading('Initializing session...');
@@ -668,6 +670,21 @@ async function renderApp() {
   }
 
   const route = getRoute();
+  const selectedGroup = getSelectedGroup();
+  const nextKey = [
+    route,
+    window.location.search,
+    authState.user?.id || '',
+    selectedGroup?.groupId || '',
+    authState.groups.length,
+    authState.needsPasswordSetup ? '1' : '0',
+    authState.error || '',
+  ].join('|');
+
+  if (nextKey === lastRenderedKey) {
+    return;
+  }
+  lastRenderedKey = nextKey;
 
   if (route === '#/') {
     renderLandingView(app);

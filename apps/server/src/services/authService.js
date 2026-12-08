@@ -122,6 +122,11 @@ export async function getAuthenticatedAdminContext(user) {
         id,
         cds_group_id,
         status,
+        cds_group_admins!inner (
+          role,
+          granted_at,
+          revoked_at
+        ),
         cds_groups!inner (
           id,
           name,
@@ -137,27 +142,16 @@ export async function getAuthenticatedAdminContext(user) {
       `
     )
     .eq('member_id', profile.member_id)
-    .eq('status', 'active');
+    .eq('status', 'active')
+    .is('cds_group_admins.revoked_at', null);
 
   if (membershipError) throw membershipError;
 
-  const membershipIds = (memberships || []).map((m) => m.id);
-  let adminRoles = [];
-
-  if (membershipIds.length > 0) {
-    const { data, error: adminError } = await supabase
-      .from('cds_group_admins')
-      .select('membership_id, role, granted_at')
-      .in('membership_id', membershipIds)
-      .is('revoked_at', null);
-
-    if (adminError) throw adminError;
-    adminRoles = data || [];
-  }
-
   const groups = (memberships || [])
     .map((m) => {
-      const admin = adminRoles.find((a) => a.membership_id === m.id);
+      const admin = Array.isArray(m.cds_group_admins)
+        ? m.cds_group_admins[0]
+        : m.cds_group_admins;
       if (!admin) return null;
 
       return {

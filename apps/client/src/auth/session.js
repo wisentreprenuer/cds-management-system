@@ -43,29 +43,51 @@ export function setSelectedGroupId(groupId) {
   notify();
 }
 
-export async function refreshAdminContext() {
+let inflightContextPromise = null;
+let loadedForUserId = null;
+
+export async function refreshAdminContext({ force = false } = {}) {
   if (!authState.user) {
     authState.profile = null;
     authState.groups = [];
+    loadedForUserId = null;
+    inflightContextPromise = null;
     return;
   }
 
-  try {
-    const res = await api.getMyGroups();
-    authState.profile = res.data.profile;
-    authState.groups = res.data.groups || [];
-    if (
-      authState.groups.length > 0 &&
-      !authState.groups.some((g) => g.groupId === authState.selectedGroupId)
-    ) {
-      authState.selectedGroupId = authState.groups[0].groupId;
-      localStorage.setItem(STORAGE_GROUP_KEY, authState.selectedGroupId);
-    }
-    authState.error = null;
-  } catch (err) {
-    authState.error = err.message;
-    authState.groups = [];
+  const targetUserId = authState.user.id;
+  if (!force && loadedForUserId === targetUserId && authState.profile) {
+    return;
   }
+
+  if (inflightContextPromise) {
+    return inflightContextPromise;
+  }
+
+  inflightContextPromise = (async () => {
+    try {
+      const res = await api.getMyGroups();
+      authState.profile = res.data.profile;
+      authState.groups = res.data.groups || [];
+      loadedForUserId = targetUserId;
+      if (
+        authState.groups.length > 0 &&
+        !authState.groups.some((g) => g.groupId === authState.selectedGroupId)
+      ) {
+        authState.selectedGroupId = authState.groups[0].groupId;
+        localStorage.setItem(STORAGE_GROUP_KEY, authState.selectedGroupId);
+      }
+      authState.error = null;
+    } catch (err) {
+      authState.error = err.message;
+      authState.groups = [];
+      loadedForUserId = null;
+    } finally {
+      inflightContextPromise = null;
+    }
+  })();
+
+  return inflightContextPromise;
 }
 
 export async function initAuth() {
@@ -76,6 +98,8 @@ export async function initAuth() {
     authState.user = null;
     authState.profile = null;
     authState.groups = [];
+    loadedForUserId = null;
+    inflightContextPromise = null;
     notify();
     if (!window.location.hash.startsWith('#/lookup')) {
       window.location.hash = '#/login';
@@ -117,7 +141,7 @@ export async function initAuth() {
   authState.initialized = true;
   notify();
 
-  supabase.auth.onAuthStateChange(async (event, nextSession) => {
+  supabase.auth.onAuthStateChange((event, nextSession) => {
     if (event === 'PASSWORD_RECOVERY') {
       authState.needsPasswordSetup = true;
     }
@@ -126,11 +150,15 @@ export async function initAuth() {
     authState.user = nextSession?.user ?? null;
 
     if (nextUserId && nextUserId !== prevUserId) {
-      await refreshAdminContext();
-      notify();
+      // Defer API call outside the auth callback to avoid Supabase navigator lock contention
+      setTimeout(() => {
+        void refreshAdminContext().then(notify);
+      }, 0);
     } else if (!nextUserId && prevUserId) {
       authState.profile = null;
       authState.groups = [];
+      loadedForUserId = null;
+      inflightContextPromise = null;
       notify();
     }
   });
@@ -148,7 +176,7 @@ export async function signIn(email, password) {
   });
   if (error) throw error;
   authState.user = data.user;
-  await refreshAdminContext();
+  await refreshAdminContext({ force: true });
   notify();
   return data;
 }
@@ -199,5 +227,7 @@ export async function signOut() {
   authState.user = null;
   authState.profile = null;
   authState.groups = [];
+  loadedForUserId = null;
+  inflightContextPromise = null;
   notify();
 }

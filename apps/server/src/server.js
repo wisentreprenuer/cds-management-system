@@ -38,6 +38,17 @@ app.use(
   )
 );
 app.use(express.json({ limit: '1mb' }));
+
+app.use((req, res, next) => {
+  const start = performance.now();
+  res.on('finish', () => {
+    const durationMs = Math.round(performance.now() - start);
+    if (durationMs >= 200) {
+      console.log(`[perf] ${req.method} ${req.originalUrl} ${res.statusCode} ${durationMs}ms`);
+    }
+  });
+  next();
+});
 app.use('/api', paymentRoutes);
 app.use('/api/geography', geographyRoutes);
 app.use('/api', memberRoutes);

@@ -63,7 +63,7 @@ export async function getMonthlyDuesAnalytics({ groupId, month, status, page = 1
   // 3. Retrieve allocations against these obligations.
   const obligationIds = obligations.map((item) => item.id);
 
-  let allocations = [];
+  const paidByObligation = new Map();
 
   if (obligationIds.length > 0) {
     const { data, error } = await supabase
@@ -73,7 +73,10 @@ export async function getMonthlyDuesAnalytics({ groupId, month, status, page = 1
 
     if (error) throw error;
 
-    allocations = data;
+    for (const item of data || []) {
+      const prev = paidByObligation.get(item.obligation_id) ?? 0n;
+      paidByObligation.set(item.obligation_id, prev + toKobo(item.amount_allocated));
+    }
   }
 
   // 4. Calculate financial totals and member compliance.
@@ -89,10 +92,7 @@ export async function getMonthlyDuesAnalytics({ groupId, month, status, page = 1
   for (const obligation of obligations) {
     const amountDueKobo = toKobo(obligation.amount_due);
     const amountWaivedKobo = toKobo(obligation.amount_waived ?? 0);
-
-    const amountPaidKobo = allocations
-      .filter((item) => item.obligation_id === obligation.id)
-      .reduce((total, item) => total + toKobo(item.amount_allocated), 0n);
+    const amountPaidKobo = paidByObligation.get(obligation.id) ?? 0n;
 
     const obligationOutstandingKobo = amountDueKobo - amountPaidKobo - amountWaivedKobo;
 
@@ -132,10 +132,7 @@ export async function getMonthlyDuesAnalytics({ groupId, month, status, page = 1
   const memberBreakdown = obligations.map((obligation) => {
     const amountDueKobo = toKobo(obligation.amount_due);
     const amountWaivedKobo = toKobo(obligation.amount_waived ?? 0);
-
-    const amountPaidKobo = allocations
-      .filter((item) => item.obligation_id === obligation.id)
-      .reduce((total, item) => total + toKobo(item.amount_allocated), 0n);
+    const amountPaidKobo = paidByObligation.get(obligation.id) ?? 0n;
 
     const itemOutstandingKobo = amountDueKobo - amountPaidKobo - amountWaivedKobo;
 
@@ -275,7 +272,7 @@ export async function getGroupDashboardSummary({ groupId, month }) {
   if (paymentsError) throw paymentsError;
 
   const obligationIds = (allObligations || []).map((item) => item.id);
-  let allocations = [];
+  const dashboardPaidByObligation = new Map();
 
   if (obligationIds.length > 0) {
     const { data, error } = await supabase
@@ -284,7 +281,10 @@ export async function getGroupDashboardSummary({ groupId, month }) {
       .in('obligation_id', obligationIds);
 
     if (error) throw error;
-    allocations = data || [];
+    for (const a of data || []) {
+      const prev = dashboardPaidByObligation.get(a.obligation_id) ?? 0n;
+      dashboardPaidByObligation.set(a.obligation_id, prev + toKobo(a.amount_allocated));
+    }
   }
 
   let totalDueKobo = 0n;
@@ -295,9 +295,7 @@ export async function getGroupDashboardSummary({ groupId, month }) {
   for (const obligation of allObligations || []) {
     const dueKobo = toKobo(obligation.amount_due);
     const waivedKobo = toKobo(obligation.amount_waived ?? 0);
-    const paidKobo = allocations
-      .filter((a) => a.obligation_id === obligation.id)
-      .reduce((sum, a) => sum + toKobo(a.amount_allocated), 0n);
+    const paidKobo = dashboardPaidByObligation.get(obligation.id) ?? 0n;
 
     totalDueKobo += dueKobo;
     totalWaivedKobo += waivedKobo;

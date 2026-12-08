@@ -5,10 +5,25 @@ export function authorizeGroupRole(...allowedRoles) {
     try {
       const groupId = req.params.groupId;
 
-      // 1. Retrieve the user's profile.
       const { data: profile, error: profileError } = await supabase
         .from('profiles')
-        .select('member_id, is_platform_admin')
+        .select(
+          `
+            member_id,
+            is_platform_admin,
+            members (
+              memberships (
+                id,
+                cds_group_id,
+                status,
+                cds_group_admins (
+                  role,
+                  revoked_at
+                )
+              )
+            )
+          `
+        )
         .eq('id', req.user.id)
         .maybeSingle();
 
@@ -28,18 +43,10 @@ export function authorizeGroupRole(...allowedRoles) {
         });
       }
 
-      // 2. Find the actual membership record.
-      const { data: membership, error: membershipError } = await supabase
-        .from('memberships')
-        .select('id')
-        .eq('member_id', profile.member_id)
-        .eq('cds_group_id', groupId)
-        .eq('status', 'active')
-        .maybeSingle();
-
-      if (membershipError) {
-        throw membershipError;
-      }
+      const memberships = profile.members?.memberships || [];
+      const membership = memberships.find(
+        (m) => m.cds_group_id === groupId && m.status === 'active'
+      );
 
       if (!membership) {
         return res.status(403).json({
@@ -48,18 +55,10 @@ export function authorizeGroupRole(...allowedRoles) {
         });
       }
 
-      // 3. Verify the administrative role.
-      const { data: admin, error: adminError } = await supabase
-        .from('cds_group_admins')
-        .select('role')
-        .eq('membership_id', membership.id)
-        .is('revoked_at', null)
-        .in('role', allowedRoles)
-        .maybeSingle();
-
-      if (adminError) {
-        throw adminError;
-      }
+      const admins = membership.cds_group_admins || [];
+      const admin = admins.find(
+        (a) => a.revoked_at === null && allowedRoles.includes(a.role)
+      );
 
       if (!admin) {
         return res.status(403).json({
@@ -68,7 +67,7 @@ export function authorizeGroupRole(...allowedRoles) {
         });
       }
 
-      req.groupAdmin = admin;
+      req.groupAdmin = { role: admin.role };
 
       next();
     } catch (error) {
