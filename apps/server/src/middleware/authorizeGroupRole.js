@@ -25,6 +25,10 @@ export function authorizeGroupRole(...allowedRoles) {
           `
         )
         .eq('id', req.user.id)
+        .eq('members.memberships.cds_group_id', groupId)
+        .eq('members.memberships.status', 'active')
+        .is('members.memberships.cds_group_admins.revoked_at', null)
+        .in('members.memberships.cds_group_admins.role', allowedRoles)
         .maybeSingle();
 
       if (profileError) {
