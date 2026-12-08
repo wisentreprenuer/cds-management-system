@@ -24,13 +24,13 @@ export async function renderDashboardView(container, group) {
           <div class="flex flex-wrap items-center justify-between gap-4">
             <div>
               <h2 class="text-xl font-bold text-slate-900">Dashboard</h2>
-              <div class="mt-1 flex items-center gap-2">
+              <div class="mt-1 flex flex-wrap items-center gap-2">
                 <label for="dashboard-month-input" class="text-xs font-medium text-slate-600">Month:</label>
                 <input
                   id="dashboard-month-input"
                   type="month"
                   value="${escapeHtml(selectedMonth)}"
-                  class="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-800"
+                  class="min-w-[12rem] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800"
                 />
               </div>
             </div>
