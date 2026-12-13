@@ -1,4 +1,5 @@
 import { supabase } from '../config/supabase.js';
+import { buildPasswordSetupUrl } from '../utils/authLinks.js';
 import { sendEmail } from './emailService.js';
 import { buildPasswordResetEmail } from './emailTemplates.js';
 
@@ -295,14 +296,17 @@ export async function requestPasswordReset({ email, redirectTo }) {
   const { data: linkData, error: linkError } = await supabase.auth.admin.generateLink({
     type: 'recovery',
     email: normalizedEmail,
-    options: { redirectTo: safeRedirectTo },
   });
 
   if (linkError) throw linkError;
 
   const template = buildPasswordResetEmail({
     recipientName: profile.full_name || authUser.user_metadata?.full_name,
-    actionLink: linkData.properties.action_link,
+    actionLink: buildPasswordSetupUrl({
+      redirectTo: safeRedirectTo,
+      hashedToken: linkData.properties.hashed_token,
+      type: 'recovery',
+    }),
   });
 
   await sendEmail({

@@ -1,5 +1,6 @@
 import { supabase } from '../config/supabase.js';
 import { fromKobo, toKobo } from '../utils/money.js';
+import { buildPasswordSetupUrl } from '../utils/authLinks.js';
 import { sendEmail } from './emailService.js';
 import { buildInviteEmail, buildPasswordResetEmail } from './emailTemplates.js';
 
@@ -433,14 +434,11 @@ async function getGroupInviteContext(groupId) {
   };
 }
 
-async function generateAuthLink({ type, email, redirectTo, data }) {
+async function generateAuthLink({ type, email, data }) {
   const { data: linkData, error } = await supabase.auth.admin.generateLink({
     type,
     email,
-    options: {
-      ...(redirectTo ? { redirectTo } : {}),
-      ...(data ? { data } : {}),
-    },
+    ...(data ? { options: { data } } : {}),
   });
 
   if (error) throw error;
@@ -451,7 +449,6 @@ async function sendInviteEmail({ email, fullName, redirectTo, groupId }) {
   const linkData = await generateAuthLink({
     type: 'invite',
     email,
-    redirectTo,
     data: { full_name: fullName },
   });
 
@@ -466,7 +463,11 @@ async function sendInviteEmail({ email, fullName, redirectTo, groupId }) {
 
   const template = buildInviteEmail({
     recipientName: fullName,
-    actionLink: linkData.properties.action_link,
+    actionLink: buildPasswordSetupUrl({
+      redirectTo,
+      hashedToken: linkData.properties.hashed_token,
+      type: 'invite',
+    }),
     groupName: context.groupName,
     lgaName: context.lgaName,
     stateName: context.stateName,
@@ -490,11 +491,15 @@ async function sendInviteEmail({ email, fullName, redirectTo, groupId }) {
 }
 
 async function sendPasswordResetEmail({ email, recipientName, redirectTo }) {
-  const linkData = await generateAuthLink({ type: 'recovery', email, redirectTo });
+  const linkData = await generateAuthLink({ type: 'recovery', email });
 
   const template = buildPasswordResetEmail({
     recipientName,
-    actionLink: linkData.properties.action_link,
+    actionLink: buildPasswordSetupUrl({
+      redirectTo,
+      hashedToken: linkData.properties.hashed_token,
+      type: 'recovery',
+    }),
   });
 
   await sendEmail({

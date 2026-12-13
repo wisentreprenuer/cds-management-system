@@ -20,10 +20,7 @@ function readCachedContext(userId) {
 function writeCachedContext(userId, profile, groups) {
   if (!userId) return;
   try {
-    localStorage.setItem(
-      STORAGE_CONTEXT_CACHE_KEY,
-      JSON.stringify({ userId, profile, groups })
-    );
+    localStorage.setItem(STORAGE_CONTEXT_CACHE_KEY, JSON.stringify({ userId, profile, groups }));
   } catch {
     // Ignore storage quota errors
   }
@@ -153,6 +150,36 @@ export async function initAuth() {
 
   const initialHash = window.location.hash || '';
   const initialSearch = window.location.search || '';
+  const searchParams = new URLSearchParams(initialSearch);
+  const tokenHash = searchParams.get('token_hash');
+  const otpType = searchParams.get('type');
+
+  if (tokenHash && otpType) {
+    try {
+      const { error } = await supabase.auth.verifyOtp({
+        type: otpType,
+        token_hash: tokenHash,
+      });
+      if (error) {
+        authState.authError = error.message;
+      } else {
+        authState.needsPasswordSetup = true;
+      }
+    } catch (error) {
+      authState.authError = error.message || 'This setup link is invalid or has expired.';
+    }
+
+    // Remove the single-use token from the address bar before anything else runs.
+    searchParams.delete('token_hash');
+    searchParams.delete('type');
+    const remainingSearch = searchParams.toString();
+    window.history.replaceState(
+      null,
+      '',
+      `${window.location.pathname}${remainingSearch ? `?${remainingSearch}` : ''}${window.location.hash}`
+    );
+  }
+
   if (
     initialSearch.includes('view=set-password') ||
     initialHash.includes('type=invite') ||

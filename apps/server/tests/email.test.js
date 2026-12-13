@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { sendEmail } from '../src/services/emailService.js';
 import { buildInviteEmail, buildPasswordResetEmail } from '../src/services/emailTemplates.js';
+import { buildPasswordSetupUrl } from '../src/utils/authLinks.js';
 
 function withEnv(overrides, fn) {
   const previous = {};
@@ -124,6 +125,34 @@ test('email templates embed the action link and escape the recipient name', () =
   assert.match(reset.subject, /reset/i);
   assert.ok(reset.html.includes('https://example.com/reset?token=xyz'));
   assert.ok(reset.text.includes('https://example.com/reset?token=xyz'));
+});
+
+test('password setup links point at the app domain with a hashed token', () => {
+  const url = new URL(
+    buildPasswordSetupUrl({
+      redirectTo: 'https://cdsreport.ng/?view=set-password',
+      hashedToken: 'abc123',
+      type: 'recovery',
+    })
+  );
+
+  assert.equal(url.origin, 'https://cdsreport.ng');
+  assert.equal(url.pathname, '/');
+  assert.equal(url.searchParams.get('view'), 'set-password');
+  assert.equal(url.searchParams.get('token_hash'), 'abc123');
+  assert.equal(url.searchParams.get('type'), 'recovery');
+
+  const inviteUrl = new URL(
+    buildPasswordSetupUrl({
+      redirectTo: 'https://staging.cdsreport.ng/some/path',
+      hashedToken: 'xyz',
+      type: 'invite',
+    })
+  );
+  assert.equal(inviteUrl.origin, 'https://staging.cdsreport.ng');
+  assert.equal(inviteUrl.searchParams.get('type'), 'invite');
+
+  assert.throws(() => buildPasswordSetupUrl({ redirectTo: 'https://cdsreport.ng' }));
 });
 
 test('invite email includes CDS group and local government details', () => {
