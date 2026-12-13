@@ -42,6 +42,7 @@ The backend (`apps/server`) is a **persistent Express 5 Node.js application** us
   - `CORS_ORIGIN=https://your-frontend.pages.dev`
   - `SUPABASE_URL`
   - `SUPABASE_SERVICE_ROLE_KEY`
+  - `SENDBYTE_API_KEY` (`sk_live_...` in production) and `SENDBYTE_FROM` (sender on a domain verified in SendByte); optional `SENDBYTE_API_URL`
   - Optional AI keys: `AI_PROVIDER`, `GEMINI_API_KEY`, `GROQ_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`
 
 ## 4. Verification, Monitoring & Rollback

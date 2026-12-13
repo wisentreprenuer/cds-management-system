@@ -7,6 +7,7 @@ import {
   assignLeadershipController,
   endLeadershipController,
   transferLeadershipController,
+  transferGroupAdminController,
   getGroupAdminsController,
   grantGroupAdminController,
   revokeGroupAdminController,
@@ -20,7 +21,15 @@ const router = Router();
 router.get(
   '/groups/:groupId/leadership',
   authenticateUser,
-  authorizeGroupRole('admin', 'president', 'vice_president', 'secretary', 'treasurer', 'payment_recorder', 'viewer'),
+  authorizeGroupRole(
+    'admin',
+    'president',
+    'vice_president',
+    'secretary',
+    'treasurer',
+    'payment_recorder',
+    'viewer'
+  ),
   getLeadershipController
 );
 
@@ -41,14 +50,30 @@ router.patch(
 router.post(
   '/groups/:groupId/leadership/:assignmentId/transfer',
   authenticateUser,
-  authorizeGroupRole('admin', 'president', 'vice_president'),
+  authorizeGroupRole(
+    'admin',
+    'president',
+    'vice_president',
+    'secretary',
+    'treasurer',
+    'payment_recorder',
+    'viewer'
+  ),
   transferLeadershipController
 );
 
 router.get(
   '/groups/:groupId/admins',
   authenticateUser,
-  authorizeGroupRole('admin', 'president', 'vice_president', 'secretary', 'treasurer', 'payment_recorder', 'viewer'),
+  authorizeGroupRole(
+    'admin',
+    'president',
+    'vice_president',
+    'secretary',
+    'treasurer',
+    'payment_recorder',
+    'viewer'
+  ),
   getGroupAdminsController
 );
 
@@ -64,6 +89,21 @@ router.patch(
   authenticateUser,
   authorizeGroupRole('admin', 'president', 'vice_president'),
   revokeGroupAdminController
+);
+
+router.post(
+  '/groups/:groupId/admins/:adminId/transfer',
+  authenticateUser,
+  authorizeGroupRole(
+    'admin',
+    'president',
+    'vice_president',
+    'secretary',
+    'treasurer',
+    'payment_recorder',
+    'viewer'
+  ),
+  transferGroupAdminController
 );
 
 router.get(

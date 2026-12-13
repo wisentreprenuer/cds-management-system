@@ -1,4 +1,6 @@
 import { supabase } from '../config/supabase.js';
+import { sendEmail } from './emailService.js';
+import { buildPasswordResetEmail } from './emailTemplates.js';
 
 function isConfiguredPlatformAdminEmail(email) {
   if (!email || !process.env.PLATFORM_ADMIN_EMAILS) return false;
@@ -224,7 +226,7 @@ export async function requestPasswordReset({ email, redirectTo }) {
 
   const { data: profile, error: profileError } = await supabase
     .from('profiles')
-    .select('id, member_id, is_platform_admin')
+    .select('id, member_id, full_name, is_platform_admin')
     .eq('id', authUser.id)
     .maybeSingle();
 
@@ -279,17 +281,37 @@ export async function requestPasswordReset({ email, redirectTo }) {
     }
   }
 
-  const fallbackRedirect = `${(process.env.CLIENT_APP_URL || 'http://localhost:5173').replace(/\/$/, '')}/?view=set-password`;
+  const fallbackBase =
+    process.env.CLIENT_URL ||
+    process.env.CLIENT_APP_URL ||
+    process.env.CORS_ORIGIN?.split(',')[0]?.trim() ||
+    'https://cdsreport.ng';
+  const fallbackRedirect = `${fallbackBase.replace(/\/+$/, '')}/?view=set-password`;
   const safeRedirectTo =
     typeof redirectTo === 'string' && /^https?:\/\//i.test(redirectTo)
       ? redirectTo
       : fallbackRedirect;
 
-  const { error: resetError } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
-    redirectTo: safeRedirectTo,
+  const { data: linkData, error: linkError } = await supabase.auth.admin.generateLink({
+    type: 'recovery',
+    email: normalizedEmail,
+    options: { redirectTo: safeRedirectTo },
   });
 
-  if (resetError) throw resetError;
+  if (linkError) throw linkError;
+
+  const template = buildPasswordResetEmail({
+    recipientName: profile.full_name || authUser.user_metadata?.full_name,
+    actionLink: linkData.properties.action_link,
+  });
+
+  await sendEmail({
+    to: normalizedEmail,
+    subject: template.subject,
+    html: template.html,
+    text: template.text,
+    tags: ['password-reset'],
+  });
 
   return { sent: true };
 }

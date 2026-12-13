@@ -1,13 +1,21 @@
 import { api } from '../api/client.js';
-import { authState } from '../auth/session.js';
+import { authState, refreshAdminContext } from '../auth/session.js';
 import { escapeHtml, formatDate, statusBadge } from '../utils/format.js';
 import { renderEmpty, renderError, renderLoading, showToast } from '../components/ui.js';
+
+const TRANSFER_CHECK_ICON =
+  '<svg class="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 13 4 4L19 7"/></svg>';
+const TRANSFER_CROSS_ICON =
+  '<svg class="mt-0.5 h-4 w-4 shrink-0 text-rose-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
 
 export async function renderGovernanceView(container, group) {
   const canManage = ['admin', 'president', 'vice_president'].includes(group.role);
   const isPlatformAdmin = Boolean(authState.profile?.isPlatformAdmin);
   const isVicePresidentOnly = group.role === 'vice_president' && !isPlatformAdmin;
   const canAssignPresident = isPlatformAdmin || group.role === 'admin';
+  const myMembershipId = group.membershipId || null;
+  const canTransferRow = (row) =>
+    isPlatformAdmin || (Boolean(myMembershipId) && row.membershipId === myMembershipId);
 
   function canRevokeRole(targetRole) {
     if (isPlatformAdmin) return true;
@@ -114,9 +122,10 @@ export async function renderGovernanceView(container, group) {
   const leadershipBox = container.querySelector('#leadership-list-box');
   const auditBox = container.querySelector('#audit-logs-box');
   let activeGroupMembers = [];
+  let activeMemberPositions = new Map();
+  let activeMemberRoles = new Map();
 
   async function populateActiveMemberSelects() {
-    if (!canManage) return;
     try {
       const res = await api.getMembers(group.groupId, { status: 'active', limit: 100 });
       activeGroupMembers = res.data.members || [];
@@ -153,6 +162,9 @@ export async function renderGovernanceView(container, group) {
 
       const activeAssignments = (assignments || []).filter((a) => a.isActive);
       const activeAdmins = admins.filter((a) => a.isActive);
+
+      activeMemberPositions = new Map(activeAssignments.map((a) => [a.membershipId, a.position]));
+      activeMemberRoles = new Map(activeAdmins.map((a) => [a.membershipId, a.role]));
 
       const adminsByMembership = new Map();
       for (const admin of activeAdmins) {
@@ -197,7 +209,9 @@ export async function renderGovernanceView(container, group) {
       ];
 
       if (!unifiedRows.length) {
-        leadershipBox.innerHTML = renderEmpty('No active leadership positions or administrative roles.');
+        leadershipBox.innerHTML = renderEmpty(
+          'No active leadership positions or administrative roles.'
+        );
         return;
       }
 
@@ -215,8 +229,12 @@ export async function renderGovernanceView(container, group) {
               </thead>
               <tbody class="divide-y divide-slate-100 bg-white">
                 ${unifiedRows
-                  .map(
-                    (row) => `
+                  .map((row) => {
+                    const showTransfer =
+                      canTransferRow(row) && (row.kind === 'assignment' || row.roles.length > 0);
+                    const showFixEmail =
+                      isPlatformAdmin && (row.roles.length > 0 || Boolean(row.email));
+                    return `
                   <tr>
                     <td class="px-4 py-3">
                       <span class="font-semibold text-slate-900">${escapeHtml(row.position)}</span>
@@ -241,17 +259,18 @@ export async function renderGovernanceView(container, group) {
                     <td class="px-4 py-3 text-slate-600">${escapeHtml(formatDate(row.startsOn))}</td>
                     <td class="px-4 py-3 whitespace-nowrap">
                       ${
-                        (canManage && row.kind === 'assignment') ||
-                        (isPlatformAdmin && (row.roles.length || row.email))
+                        showTransfer || showFixEmail
                           ? `
                         <div class="flex flex-wrap items-center gap-3">
                           ${
-                            canManage && row.kind === 'assignment'
-                              ? `<button type="button" data-lead-id="${escapeHtml(row.assignment.id)}" class="transfer-lead-btn text-xs font-semibold text-teal-700 hover:text-teal-800">Transfer</button>`
+                            showTransfer
+                              ? row.kind === 'assignment'
+                                ? `<button type="button" data-lead-id="${escapeHtml(row.assignment.id)}" class="transfer-lead-btn text-xs font-semibold text-teal-700 hover:text-teal-800">Transfer</button>`
+                                : `<button type="button" data-admin-id="${escapeHtml(row.roles[0].id)}" data-role="${escapeHtml(row.roles[0].role)}" class="transfer-admin-btn text-xs font-semibold text-teal-700 hover:text-teal-800">Transfer ${escapeHtml(row.roles[0].role)}</button>`
                               : ''
                           }
                           ${
-                            isPlatformAdmin && (row.roles.length || row.email)
+                            showFixEmail
                               ? `<button type="button" data-membership-id="${escapeHtml(row.membershipId)}" class="fix-email-btn text-xs font-semibold text-slate-600 hover:text-slate-900">Fix Email</button>`
                               : ''
                           }
@@ -261,8 +280,8 @@ export async function renderGovernanceView(container, group) {
                       }
                     </td>
                   </tr>
-                `
-                  )
+                `;
+                  })
                   .join('')}
               </tbody>
             </table>
@@ -274,6 +293,13 @@ export async function renderGovernanceView(container, group) {
         btn.addEventListener('click', () => {
           const assignment = activeAssignments.find((a) => a.id === btn.dataset.leadId);
           if (assignment) openTransferDialog(assignment);
+        });
+      });
+
+      leadershipBox.querySelectorAll('.transfer-admin-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const row = unifiedRows.find((r) => r.adminId === btn.dataset.adminId);
+          if (row) openRoleTransferDialog(row);
         });
       });
 
@@ -517,10 +543,338 @@ export async function renderGovernanceView(container, group) {
     dialog.showModal();
   }
 
-  function openTransferDialog(assignment) {
+  function setupMemberSearch({
+    dialog,
+    inputId,
+    hiddenId,
+    suggestionsId,
+    feedbackId,
+    submitBtn,
+    currentMembershipId,
+    successMessage,
+    noun = 'role',
+  }) {
+    const searchInput = dialog.querySelector(`#${inputId}`);
+    const hiddenInput = dialog.querySelector(`#${hiddenId}`);
+    const suggestionsEl = dialog.querySelector(`#${suggestionsId}`);
+    const feedbackEl = dialog.querySelector(`#${feedbackId}`);
+    if (!searchInput || !hiddenInput || !suggestionsEl) return;
+
+    let matches = [];
+    let highlighted = -1;
+
+    const normalize = (value) =>
+      String(value || '')
+        .toLowerCase()
+        .trim();
+    const labelFor = (member) => `${member.members.state_code} — ${member.members.full_name}`;
+
+    function closeSuggestions() {
+      suggestionsEl.classList.add('hidden');
+      suggestionsEl.innerHTML = '';
+      highlighted = -1;
+      searchInput.setAttribute('aria-expanded', 'false');
+    }
+
+    function updateFeedback() {
+      renderTargetEligibility(feedbackEl, submitBtn, {
+        membershipId: hiddenInput.value,
+        currentMembershipId,
+        successMessage,
+        noun,
+      });
+    }
+
+    function chooseMember(member) {
+      hiddenInput.value = member.id;
+      searchInput.value = labelFor(member);
+      closeSuggestions();
+      updateFeedback();
+    }
+
+    function paintSuggestions() {
+      suggestionsEl.innerHTML = '';
+
+      if (!matches.length) {
+        const empty = document.createElement('li');
+        empty.className = 'px-3 py-2 text-xs text-slate-500';
+        empty.textContent = 'No matching member found';
+        suggestionsEl.appendChild(empty);
+      } else {
+        matches.forEach((member, index) => {
+          const option = document.createElement('li');
+          option.setAttribute('role', 'option');
+          option.setAttribute('aria-selected', index === highlighted ? 'true' : 'false');
+          option.dataset.index = String(index);
+          option.className = `cursor-pointer px-3 py-2 text-sm ${
+            index === highlighted ? 'bg-slate-600 text-white' : 'text-slate-700 hover:bg-slate-100'
+          }`;
+          option.textContent = labelFor(member);
+          option.addEventListener('mousedown', (event) => {
+            event.preventDefault();
+            chooseMember(member);
+          });
+          suggestionsEl.appendChild(option);
+        });
+      }
+
+      suggestionsEl.classList.remove('hidden');
+      searchInput.setAttribute('aria-expanded', 'true');
+    }
+
+    function runSearch() {
+      const query = normalize(searchInput.value);
+      if (!query) {
+        matches = [];
+        closeSuggestions();
+        return;
+      }
+
+      matches = activeGroupMembers
+        .filter(
+          (member) =>
+            normalize(member.members.state_code).includes(query) ||
+            normalize(member.members.full_name).includes(query)
+        )
+        .slice(0, 20);
+
+      highlighted = matches.length ? 0 : -1;
+      paintSuggestions();
+    }
+
+    searchInput.addEventListener('input', () => {
+      if (hiddenInput.value) {
+        hiddenInput.value = '';
+        updateFeedback();
+      }
+      runSearch();
+    });
+
+    searchInput.addEventListener('focus', () => {
+      if (!hiddenInput.value && searchInput.value.trim()) {
+        runSearch();
+      }
+    });
+
+    searchInput.addEventListener('blur', () => {
+      window.setTimeout(closeSuggestions, 120);
+    });
+
+    searchInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        closeSuggestions();
+        return;
+      }
+
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        if (suggestionsEl.classList.contains('hidden') || !matches.length) return;
+        event.preventDefault();
+        const step = event.key === 'ArrowDown' ? 1 : -1;
+        highlighted = (highlighted + step + matches.length) % matches.length;
+        paintSuggestions();
+        return;
+      }
+
+      if (
+        event.key === 'Enter' &&
+        !suggestionsEl.classList.contains('hidden') &&
+        highlighted >= 0 &&
+        matches[highlighted]
+      ) {
+        event.preventDefault();
+        chooseMember(matches[highlighted]);
+      }
+    });
+  }
+
+  function renderTargetEligibility(
+    feedbackEl,
+    submitBtn,
+    { membershipId, currentMembershipId, successMessage, noun = 'role' }
+  ) {
+    if (!feedbackEl) return;
+
+    const setState = (className, icon, message) => {
+      feedbackEl.className = className;
+      feedbackEl.innerHTML = `${icon}<span>${escapeHtml(message)}</span>`;
+    };
+
+    if (!membershipId) {
+      feedbackEl.className = 'mt-1.5 text-xs';
+      feedbackEl.innerHTML = '';
+      if (submitBtn) submitBtn.disabled = false;
+      return;
+    }
+
+    if (membershipId === currentMembershipId) {
+      setState(
+        'mt-1.5 flex items-start gap-1.5 text-xs font-medium text-rose-700',
+        TRANSFER_CROSS_ICON,
+        `You cannot transfer this ${noun} to yourself`
+      );
+      if (submitBtn) submitBtn.disabled = true;
+      return;
+    }
+
+    const existingRole = activeMemberRoles.get(membershipId);
+    const existingPosition = activeMemberPositions.get(membershipId);
+
+    if (existingRole) {
+      setState(
+        'mt-1.5 flex items-start gap-1.5 text-xs font-medium text-rose-700',
+        TRANSFER_CROSS_ICON,
+        `This member already holds the "${existingRole}" role and cannot receive this ${noun}.`
+      );
+      if (submitBtn) submitBtn.disabled = true;
+      return;
+    }
+
+    if (existingPosition) {
+      setState(
+        'mt-1.5 flex items-start gap-1.5 text-xs font-medium text-rose-700',
+        TRANSFER_CROSS_ICON,
+        `This member already holds the "${existingPosition}" position and cannot receive this ${noun}.`
+      );
+      if (submitBtn) submitBtn.disabled = true;
+      return;
+    }
+
+    setState(
+      'mt-1.5 flex items-start gap-1.5 text-xs font-medium text-emerald-700',
+      TRANSFER_CHECK_ICON,
+      successMessage
+    );
+    if (submitBtn) submitBtn.disabled = false;
+  }
+
+  async function handlePostTransfer({ transferredFromMembershipId }) {
+    if (isPlatformAdmin || !myMembershipId || transferredFromMembershipId !== myMembershipId) {
+      auditPage = 1;
+      await Promise.all([loadLeadershipAndRoles(), loadAuditLogs()]);
+      return;
+    }
+
+    // The current user handed over their own role, so they no longer have access to this group.
+    await refreshAdminContext({ force: true });
+    if (!authState.groups.some((g) => g.groupId === group.groupId)) {
+      window.location.hash = '#/dashboard';
+      window.location.reload();
+    }
+  }
+
+  async function openRoleTransferDialog(row) {
+    if (!activeGroupMembers.length) {
+      await populateActiveMemberSelects();
+    }
+
+    const role = row.roles[0];
+    if (!role) return;
+
+    document.getElementById('transfer-role-dialog')?.remove();
+
+    const dialog = document.createElement('dialog');
+    dialog.id = 'transfer-role-dialog';
+    dialog.className =
+      'm-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border border-slate-200 bg-white p-6 text-slate-900 shadow-2xl';
+    dialog.innerHTML = `
+      <div class="flex items-start justify-between gap-3 border-b border-slate-200 pb-3">
+        <div>
+          <h3 class="text-base font-bold text-slate-900">Transfer Role: ${escapeHtml(role.role)}</h3>
+          <p class="text-xs text-slate-500">Current holder: ${escapeHtml(row.fullName)} (${escapeHtml(row.stateCode)})</p>
+        </div>
+        <button type="button" data-close-role-transfer aria-label="Close" class="rounded-lg p-1 text-slate-500 hover:bg-slate-100">
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <form id="transfer-role-form" class="mt-4 space-y-4">
+        <p class="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
+          Transferring hands the "${escapeHtml(role.role)}" role over to the selected member. The current holder loses this role immediately.
+        </p>
+
+        <div>
+          <label for="transfer-role-search" class="block text-xs font-medium text-slate-600">Transfer To (Active Member) *</label>
+          <div class="relative">
+            <input id="transfer-role-search" type="text" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="transfer-role-suggestions" aria-autocomplete="list" placeholder="Type a state code, e.g. AB/26A/4223" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
+            <input id="transfer-role-target" name="targetMembershipId" type="hidden" />
+            <ul id="transfer-role-suggestions" role="listbox" class="absolute z-20 mt-1 hidden max-h-56 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg"></ul>
+          </div>
+          <div id="transfer-role-feedback" class="mt-1.5 text-xs" aria-live="polite"></div>
+        </div>
+
+        <div>
+          <label for="transfer-role-email" class="block text-xs font-medium text-slate-600">Invite Email (if no account yet)</label>
+          <input id="transfer-role-email" name="email" type="email" placeholder="member@example.com" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+          <p class="mt-1 text-[11px] text-slate-500">Only needed if the incoming member has no account yet — they will receive an invite link to set their own password.</p>
+        </div>
+
+        <div class="flex items-center justify-end gap-2.5 pt-2">
+          <button type="button" data-close-role-transfer class="rounded-lg border border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Cancel</button>
+          <button id="transfer-role-submit-btn" type="submit" class="rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50">Confirm Transfer</button>
+        </div>
+      </form>
+    `;
+
+    document.body.appendChild(dialog);
+    const closeDialog = () => {
+      if (dialog.open) dialog.close();
+      dialog.remove();
+    };
+    dialog.querySelectorAll('[data-close-role-transfer]').forEach((el) => {
+      el.addEventListener('click', closeDialog);
+    });
+    dialog.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      closeDialog();
+    });
+
+    const form = dialog.querySelector('#transfer-role-form');
+    const submitBtn = dialog.querySelector('#transfer-role-submit-btn');
+    setupMemberSearch({
+      dialog,
+      inputId: 'transfer-role-search',
+      hiddenId: 'transfer-role-target',
+      suggestionsId: 'transfer-role-suggestions',
+      feedbackId: 'transfer-role-feedback',
+      submitBtn,
+      currentMembershipId: isPlatformAdmin ? null : row.membershipId,
+      successMessage: 'This member can receive this role',
+      noun: 'role',
+    });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(form);
+      if (!fd.get('targetMembershipId')) {
+        showToast('Search for a member and select them from the list first.', 'error');
+        return;
+      }
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Transferring...';
+      try {
+        const res = await api.transferAdmin(group.groupId, role.id, {
+          targetMembershipId: fd.get('targetMembershipId'),
+          email: fd.get('email')?.trim() || undefined,
+        });
+        showToast(res.message);
+        closeDialog();
+        await handlePostTransfer({ transferredFromMembershipId: row.membershipId });
+      } catch (error) {
+        showToast(error.message, 'error');
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Confirm Transfer';
+      }
+    });
+
+    dialog.showModal();
+  }
+
+  async function openTransferDialog(assignment) {
+    if (!activeGroupMembers.length) {
+      await populateActiveMemberSelects();
+    }
     document.getElementById('transfer-leadership-dialog')?.remove();
-    const candidates = activeGroupMembers;
-    const today = new Date().toISOString().slice(0, 10);
 
     const dialog = document.createElement('dialog');
     dialog.id = 'transfer-leadership-dialog';
@@ -541,25 +895,17 @@ export async function renderGovernanceView(container, group) {
 
       <form id="transfer-leadership-form" class="mt-4 space-y-4">
         <p class="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
-          Transferring ends the current holder's tenure, transfers any active administrative role(s) they hold to the new holder, and keeps all dues already waived up to the transfer date waived.
+          Transferring takes effect today. It ends the current holder's tenure, transfers any active administrative role(s) they hold to the new holder, and keeps all dues already waived up to today waived.
         </p>
 
         <div>
-          <label for="transfer-target-member" class="block text-xs font-medium text-slate-600">Transfer To (Active Member) *</label>
-          <select id="transfer-target-member" name="targetMembershipId" required class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
-            <option value="">Select active member</option>
-            ${candidates
-              .map(
-                (m) =>
-                  `<option value="${escapeHtml(m.id)}">${escapeHtml(m.members.state_code)} — ${escapeHtml(m.members.full_name)}${m.id === assignment.membershipId ? ' (Current holder — resend invite)' : ''}</option>`
-              )
-              .join('')}
-          </select>
-        </div>
-
-        <div>
-          <label for="transfer-date" class="block text-xs font-medium text-slate-600">Transfer Date *</label>
-          <input id="transfer-date" name="transferDate" type="date" value="${escapeHtml(today)}" required class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+          <label for="transfer-target-search" class="block text-xs font-medium text-slate-600">Transfer To (Active Member) *</label>
+          <div class="relative">
+            <input id="transfer-target-search" type="text" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="transfer-target-suggestions" aria-autocomplete="list" placeholder="Type a state code, e.g. AB/26A/4223" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
+            <input id="transfer-target-member" name="targetMembershipId" type="hidden" />
+            <ul id="transfer-target-suggestions" role="listbox" class="absolute z-20 mt-1 hidden max-h-56 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg"></ul>
+          </div>
+          <div id="transfer-target-feedback" class="mt-1.5 text-xs" aria-live="polite"></div>
         </div>
 
         <div>
@@ -590,21 +936,34 @@ export async function renderGovernanceView(container, group) {
 
     const form = dialog.querySelector('#transfer-leadership-form');
     const submitBtn = dialog.querySelector('#transfer-submit-btn');
+    setupMemberSearch({
+      dialog,
+      inputId: 'transfer-target-search',
+      hiddenId: 'transfer-target-member',
+      suggestionsId: 'transfer-target-suggestions',
+      feedbackId: 'transfer-target-feedback',
+      submitBtn,
+      currentMembershipId: isPlatformAdmin ? null : assignment.membershipId,
+      successMessage: 'This member can receive this position',
+      noun: 'position',
+    });
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
+      const fd = new FormData(form);
+      if (!fd.get('targetMembershipId')) {
+        showToast('Search for a member and select them from the list first.', 'error');
+        return;
+      }
       submitBtn.disabled = true;
       submitBtn.textContent = 'Transferring...';
-      const fd = new FormData(form);
       try {
         const res = await api.transferLeadership(group.groupId, assignment.id, {
           targetMembershipId: fd.get('targetMembershipId'),
-          transferDate: fd.get('transferDate'),
           email: fd.get('email')?.trim() || undefined,
         });
         showToast(res.message);
         closeDialog();
-        auditPage = 1;
-        await Promise.all([loadLeadershipAndRoles(), loadAuditLogs()]);
+        await handlePostTransfer({ transferredFromMembershipId: assignment.membershipId });
       } catch (error) {
         showToast(error.message, 'error');
         submitBtn.disabled = false;
@@ -615,9 +974,5 @@ export async function renderGovernanceView(container, group) {
     dialog.showModal();
   }
 
-  await Promise.all([
-    populateActiveMemberSelects(),
-    loadLeadershipAndRoles(),
-    loadAuditLogs(),
-  ]);
+  await Promise.all([populateActiveMemberSelects(), loadLeadershipAndRoles(), loadAuditLogs()]);
 }

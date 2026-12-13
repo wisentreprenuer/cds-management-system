@@ -170,10 +170,13 @@ export const api = {
       body: { obligationIds },
     }),
   updateObligationStatus: (groupId, membershipId, obligationId, status) =>
-    apiRequest(`/api/groups/${groupId}/members/${membershipId}/obligations/${obligationId}/status`, {
-      method: 'PATCH',
-      body: { status },
-    }),
+    apiRequest(
+      `/api/groups/${groupId}/members/${membershipId}/obligations/${obligationId}/status`,
+      {
+        method: 'PATCH',
+        body: { status },
+      }
+    ),
   registerMember: (groupId, body) =>
     apiRequest(`/api/groups/${groupId}/members`, { method: 'POST', body }),
   updateMember: (groupId, membershipId, body) =>
@@ -259,6 +262,11 @@ export const api = {
     apiRequest(`/api/groups/${groupId}/admins`, { method: 'POST', body }),
   revokeAdmin: (groupId, adminId) =>
     apiRequest(`/api/groups/${groupId}/admins/${adminId}/revoke`, { method: 'PATCH' }),
+  transferAdmin: (groupId, adminId, body) =>
+    apiRequest(`/api/groups/${groupId}/admins/${adminId}/transfer`, {
+      method: 'POST',
+      body,
+    }),
   getAuditLogs: (groupId, { page = 1, limit = 25 } = {}) =>
     apiRequest(`/api/groups/${groupId}/audit-logs?page=${page}&limit=${limit}`),
   updateMemberLoginEmail: (groupId, membershipId, email) =>

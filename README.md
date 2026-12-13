@@ -64,6 +64,7 @@ Frontend (Vite + Tailwind v4)  ──HTTP/JSON + Bearer JWT──▶  Express Ba
    - `CORS_ORIGIN=http://localhost:5173`
    - `SUPABASE_URL=...`
    - `SUPABASE_SERVICE_ROLE_KEY=...`
+   - SendByte transactional email: `SENDBYTE_API_KEY=sk_live_...`, `SENDBYTE_FROM=CDS Management System <no-reply@yourdomain.ng>` (optional `SENDBYTE_API_URL` override)
    - Optional AI bulk payment keys: `AI_PROVIDER=gemini`, `GEMINI_API_KEY=...` (or `GROQ_API_KEY`, `CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_API_TOKEN`)
 
 3. **Configure Frontend Environment (`apps/client/.env`):**

@@ -3,6 +3,7 @@ import {
   assignLeadershipPosition,
   endLeadershipAssignment,
   transferLeadershipPosition,
+  transferGroupAdminRole,
   getGroupAdmins,
   grantGroupAdminRole,
   revokeGroupAdminRole,
@@ -196,6 +197,7 @@ export async function transferLeadershipController(req, res, next) {
       password,
       actorId: req.user.id,
       actorRole: req.groupAdmin.role,
+      actorIsPlatformAdmin: Boolean(req.groupAdmin?.isPlatformAdmin),
     });
 
     return res.status(200).json({
@@ -203,6 +205,48 @@ export async function transferLeadershipController(req, res, next) {
       message: result.inviteSent
         ? `Position transferred to ${result.targetMember.fullName || result.targetMember.stateCode}. An invite link was sent to set their own password.`
         : `Position transferred to ${result.targetMember.fullName || result.targetMember.stateCode}.`,
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function transferGroupAdminController(req, res, next) {
+  try {
+    const { groupId, adminId } = req.params;
+    const { targetMembershipId, email, password } = req.body;
+
+    if (!adminId || !UUID_REGEX.test(adminId)) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'A valid adminId UUID is required.',
+      });
+    }
+
+    if (!targetMembershipId || !UUID_REGEX.test(targetMembershipId)) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'A valid targetMembershipId UUID is required.',
+      });
+    }
+
+    const result = await transferGroupAdminRole({
+      groupId,
+      adminId,
+      targetMembershipId,
+      email,
+      password,
+      actorId: req.user.id,
+      actorRole: req.groupAdmin.role,
+      actorIsPlatformAdmin: Boolean(req.groupAdmin?.isPlatformAdmin),
+    });
+
+    return res.status(200).json({
+      status: 'success',
+      message: result.inviteSent
+        ? `Role "${result.transferredRole}" transferred to ${result.targetMember.fullName || result.targetMember.stateCode}. An invite link was sent to set their own password.`
+        : `Role "${result.transferredRole}" transferred to ${result.targetMember.fullName || result.targetMember.stateCode}.`,
       data: result,
     });
   } catch (error) {
