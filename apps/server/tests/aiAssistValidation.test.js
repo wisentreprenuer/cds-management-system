@@ -8,6 +8,7 @@ import {
   validateAndPreviewBulkPayments,
 } from '../src/services/aiAssistService.js';
 import { validateMemberBatch } from '../src/services/memberService.js';
+import { assertActorCanAssignRole } from '../src/services/governanceService.js';
 
 const TEST_GROUP_ID = '11111111-1111-1111-1111-111111111111';
 
@@ -95,6 +96,51 @@ test('validateMemberBatch enforces allowed values and State Code letter match', 
   assert.throws(
     () => validateMemberBatch('D1', 'AB/26A/0556'),
     (err) => err.statusCode === 400 && /Invalid batch/.test(err.message)
+  );
+});
+
+test('assertActorCanAssignRole enforces who may assign each system role', () => {
+  const ok = (actorRole, role, isPlatformAdmin = false) =>
+    assert.doesNotThrow(() => assertActorCanAssignRole({ actorRole, actorIsPlatformAdmin: isPlatformAdmin, role }));
+  const denied = (actorRole, role, isPlatformAdmin = false) =>
+    assert.throws(
+      () => assertActorCanAssignRole({ actorRole, actorIsPlatformAdmin: isPlatformAdmin, role }),
+      (err) => err.statusCode === 403
+    );
+
+  // Platform Admin: everything, including admin itself.
+  ok('president', 'admin', true);
+  ok('president', 'president', true);
+  // Admin: president + VP + below, but not admin.
+  ok('admin', 'president');
+  ok('admin', 'vice_president');
+  ok('admin', 'pro');
+  denied('admin', 'admin');
+  // President: VP and below (not pro), never president/admin.
+  ok('president', 'vice_president');
+  ok('president', 'secretary');
+  ok('president', 'treasurer');
+  ok('president', 'payment_recorder');
+  ok('president', 'pro');
+  ok('president', 'viewer');
+  denied('president', 'president');
+  denied('president', 'admin');
+  // Vice President: viewer only.
+  ok('vice_president', 'viewer');
+  denied('vice_president', 'vice_president');
+  denied('vice_president', 'secretary');
+  denied('vice_president', 'pro');
+  // Other roles: nothing.
+  denied('treasurer', 'viewer');
+  denied('viewer', 'viewer');
+  // No role selected: position assignment is rejected outright.
+  assert.throws(
+    () => assertActorCanAssignRole({ actorRole: 'admin', role: null }),
+    (err) => err.statusCode === 400 && /must be selected/.test(err.message)
+  );
+  assert.throws(
+    () => assertActorCanAssignRole({ actorRole: 'admin', role: 'bogus' }),
+    (err) => err.statusCode === 400 && /Invalid system role/.test(err.message)
   );
 });
 

@@ -18,8 +18,24 @@ const SINGULAR_ROLES = [
   'pro',
 ];
 
-async function assertRoleAvailableInGroup({ groupId, role, membershipId }) {
-  if (!role || !SINGULAR_ROLES.includes(role)) return;
+// Every role the assign form can grant. A position assignment must always
+// carry one of these — position-only assignment is no longer allowed.
+const ASSIGNABLE_SYSTEM_ROLES = [...SINGULAR_ROLES, 'viewer'];
+
+function roleTakenError(role, holder) {
+  const holderName = holder.memberships?.members?.full_name;
+  const holderCode = holder.memberships?.members?.state_code;
+  const err = new Error(
+    `The "${role}" role is already held by ${holderName || 'another member'}${
+      holderCode ? ` (${holderCode})` : ''
+    } in this group. It cannot be assigned to someone else — transfer it from the current holder instead.`
+  );
+  err.statusCode = 409;
+  return err;
+}
+
+async function findActiveSingularRoleHolder({ groupId, role, membershipId }) {
+  if (!role || !SINGULAR_ROLES.includes(role)) return null;
 
   const { data, error } = await supabase
     .from('cds_group_admins')
@@ -31,19 +47,73 @@ async function assertRoleAvailableInGroup({ groupId, role, membershipId }) {
     .limit(1);
 
   if (error) throw error;
+  return data?.[0] || null;
+}
 
-  const holder = data?.[0];
-  if (holder) {
-    const holderName = holder.memberships?.members?.full_name;
-    const holderCode = holder.memberships?.members?.state_code;
-    const err = new Error(
-      `The "${role}" role is already held by ${holderName || 'another member'}${
-        holderCode ? ` (${holderCode})` : ''
-      } in this group. It cannot be assigned to someone else — transfer it from the current holder instead.`
-    );
-    err.statusCode = 409;
+// Who may assign which system role (non-transfer grants only):
+//   - admin role: Platform Admin only
+//   - president: Platform Admin or Admin
+//   - vice_president: Platform Admin, Admin, or President
+//   - secretary/treasurer/payment_recorder/pro: Platform Admin, Admin, or
+//     President
+//   - viewer: Platform Admin, Admin, President, or Vice President
+//   - any other role (direct service calls): cannot assign
+// Taken singular roles are handled separately: only Platform Admin/Admin
+// may reassign them (see grantGroupAdminRole); everyone else must transfer.
+export function assertActorCanAssignRole({ actorRole, actorIsPlatformAdmin = false, role }) {
+  if (!role) {
+    const err = new Error('A system role must be selected to assign a position.');
+    err.statusCode = 400;
     throw err;
   }
+  if (!ASSIGNABLE_SYSTEM_ROLES.includes(role)) {
+    const err = new Error(
+      `Invalid system role "${role}". Allowed roles: ${ASSIGNABLE_SYSTEM_ROLES.join(', ')}.`
+    );
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const forbidden = (message) => {
+    const err = new Error(message);
+    err.statusCode = 403;
+    throw err;
+  };
+
+  if (actorIsPlatformAdmin) return;
+
+  if (role === 'admin') {
+    forbidden('Only a Platform Admin can assign the "admin" role.');
+  }
+  if (actorRole === 'admin') return;
+
+  if (role === 'president') {
+    forbidden('Only a Platform Admin or Admin can assign the "president" role.');
+  }
+  if (actorRole === 'president') {
+    if (
+      !['vice_president', 'secretary', 'treasurer', 'payment_recorder', 'pro', 'viewer'].includes(
+        role
+      )
+    ) {
+      forbidden(`A President cannot assign the "${role}" role.`);
+    }
+    return;
+  }
+  if (actorRole === 'vice_president') {
+    if (role === 'vice_president') {
+      forbidden('Only a Platform Admin, Admin, or President can assign the "vice_president" role.');
+    }
+    if (role !== 'viewer') {
+      forbidden('A Vice President can only assign the "viewer" role.');
+    }
+    return;
+  }
+  forbidden('Your role cannot assign administrative roles in this group.');
+}
+
+function canReassignTakenRole({ actorRole, actorIsPlatformAdmin = false }) {
+  return actorIsPlatformAdmin || actorRole === 'admin';
 }
 
 async function waiveExemptMonthlyObligations({ groupId, membershipId, startsOn, endsOn }) {
@@ -199,23 +269,12 @@ export async function assignLeadershipPosition({
   actorRole,
   actorIsPlatformAdmin = false,
 }) {
-  if (role === 'admin' && !actorIsPlatformAdmin) {
-    const err = new Error('Only a Platform Admin can assign the "admin" role.');
-    err.statusCode = 403;
-    throw err;
-  }
+  assertActorCanAssignRole({ actorRole, actorIsPlatformAdmin, role });
 
-  if (role === 'president' && !actorIsPlatformAdmin && actorRole !== 'admin') {
-    const err = new Error('Only a Platform Admin or Admin can assign the "president" role.');
-    err.statusCode = 403;
-    throw err;
-  }
+  // The start date is always the day the role is assigned (or transferred);
+  // callers no longer choose it.
+  const effectiveStartsOn = new Date().toISOString().slice(0, 10);
 
-  if (role && actorRole === 'vice_president' && !actorIsPlatformAdmin && role !== 'viewer') {
-    const err = new Error('A Vice President can only assign the "viewer" role.');
-    err.statusCode = 403;
-    throw err;
-  }
   const { data: membership, error: membershipError } = await supabase
     .from('memberships')
     .select('id, status, joined_on')
@@ -266,7 +325,16 @@ export async function assignLeadershipPosition({
   }
 
   if (role) {
-    await assertRoleAvailableInGroup({ groupId, role, membershipId });
+    // Taken singular roles: only Platform Admin/Admin may reassign them
+    // (the grant step revokes the current holder). Everyone else must
+    // transfer the role from its current holder.
+    const takenHolder = await findActiveSingularRoleHolder({ groupId, role, membershipId });
+    if (
+      takenHolder &&
+      !canReassignTakenRole({ actorRole, actorIsPlatformAdmin })
+    ) {
+      throw roleTakenError(role, takenHolder);
+    }
 
     const { data: activeRole, error: activeRoleError } = await supabase
       .from('cds_group_admins')
@@ -292,7 +360,7 @@ export async function assignLeadershipPosition({
       membership_id: membershipId,
       position: trimmedPosition,
       monthly_dues_exempt: Boolean(monthlyDuesExempt),
-      starts_on: startsOn,
+      starts_on: effectiveStartsOn,
       ends_on: endsOn || null,
       assigned_by: actorId,
     })
@@ -319,7 +387,7 @@ export async function assignLeadershipPosition({
     await waiveExemptMonthlyObligations({
       groupId,
       membershipId,
-      startsOn,
+      startsOn: effectiveStartsOn,
       endsOn,
     });
   }
@@ -359,7 +427,7 @@ export async function assignLeadershipPosition({
       membership_id: membershipId,
       position: trimmedPosition,
       monthly_dues_exempt: Boolean(monthlyDuesExempt),
-      starts_on: startsOn,
+      starts_on: effectiveStartsOn,
       ends_on: endsOn || null,
     },
   });
@@ -1179,22 +1247,8 @@ export async function grantGroupAdminRole({
   actorIsPlatformAdmin = false,
   isTransfer = false,
 }) {
-  if (!isTransfer && role === 'admin' && !actorIsPlatformAdmin) {
-    const err = new Error('Only a Platform Admin can assign the "admin" role.');
-    err.statusCode = 403;
-    throw err;
-  }
-
-  if (!isTransfer && role === 'president' && !actorIsPlatformAdmin && actorRole !== 'admin') {
-    const err = new Error('Only a Platform Admin or Admin can assign the "president" role.');
-    err.statusCode = 403;
-    throw err;
-  }
-
-  if (!isTransfer && actorRole === 'vice_president' && !actorIsPlatformAdmin && role !== 'viewer') {
-    const err = new Error('A Vice President can only assign the "viewer" role.');
-    err.statusCode = 403;
-    throw err;
+  if (!isTransfer) {
+    assertActorCanAssignRole({ actorRole, actorIsPlatformAdmin, role });
   }
 
   const { data: membership, error: membershipError } = await supabase
@@ -1228,10 +1282,19 @@ export async function grantGroupAdminRole({
     throw err;
   }
 
-  // Non-transfer grants cannot take a singular role another member holds;
-  // transfers skip this because the outgoing holder is revoked right after.
+  // Non-transfer grants cannot take a singular role another member holds,
+  // unless the actor is Platform Admin/Admin, who may reassign it: the
+  // current holder's grant is revoked and the role goes to the new member.
+  // Transfers skip this because the outgoing holder is revoked right after.
   if (!isTransfer) {
-    await assertRoleAvailableInGroup({ groupId, role, membershipId });
+    const takenHolder = await findActiveSingularRoleHolder({ groupId, role, membershipId });
+    if (takenHolder) {
+      if (canReassignTakenRole({ actorRole, actorIsPlatformAdmin })) {
+        await revokeAdminRoleDirect({ adminId: takenHolder.id, actorId });
+      } else {
+        throw roleTakenError(role, takenHolder);
+      }
+    }
   }
 
   const { data: existingProfile, error: profileError } = await supabase

@@ -12,6 +12,23 @@ export async function renderGovernanceView(container, group) {
   const canManage = ['admin', 'president', 'vice_president'].includes(group.role);
   const isPlatformAdmin = Boolean(authState.profile?.isPlatformAdmin);
   const myMembershipId = group.membershipId || null;
+
+  // Roles this actor may assign (mirrors server governanceService
+  // .assertActorCanAssignRole). Non-assignable options render disabled.
+  const assignableRoles = isPlatformAdmin
+    ? ['admin', 'president', 'vice_president', 'secretary', 'treasurer', 'payment_recorder', 'pro', 'viewer']
+    : group.role === 'admin'
+      ? ['president', 'vice_president', 'secretary', 'treasurer', 'payment_recorder', 'pro', 'viewer']
+      : group.role === 'president'
+        ? ['vice_president', 'secretary', 'treasurer', 'payment_recorder', 'pro', 'viewer']
+        : group.role === 'vice_president'
+          ? ['viewer']
+          : [];
+  const canAssignRole = (role) => assignableRoles.includes(role);
+  // Platform Admin/Admin may reassign taken singular roles (the current
+  // holder's grant is revoked server-side); everyone else must transfer.
+  const canReassignTaken = isPlatformAdmin || group.role === 'admin';
+
   const canTransferRow = (row) =>
     isPlatformAdmin || (Boolean(myMembershipId) && row.membershipId === myMembershipId);
 
@@ -47,12 +64,15 @@ export async function renderGovernanceView(container, group) {
           canManage
             ? `
           <form id="assign-leadership-form" class="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
-            <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 items-end">
+            <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 items-end">
               <div>
-                <label for="lead-member" class="block text-xs font-medium text-slate-600">Active Member *</label>
-                <select id="lead-member" name="membershipId" required class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
-                  <option value="">Loading members...</option>
-                </select>
+                <label for="lead-member-search" class="block text-xs font-medium text-slate-600">Active Member *</label>
+                <div class="relative">
+                  <input id="lead-member-search" type="text" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="lead-member-suggestions" aria-autocomplete="list" placeholder="Type a name or state code…" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
+                  <input id="lead-member" name="membershipId" type="hidden" />
+                  <ul id="lead-member-suggestions" role="listbox" class="absolute z-20 mt-1 hidden max-h-56 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg"></ul>
+                </div>
+                <div id="lead-member-feedback" class="mt-1.5 text-xs" aria-live="polite"></div>
               </div>
               <div>
                 <label for="lead-position" class="block text-xs font-medium text-slate-600">Position *</label>
@@ -60,30 +80,24 @@ export async function renderGovernanceView(container, group) {
                 <datalist id="leadership-positions-list"></datalist>
               </div>
               <div>
-                <label for="lead-role" class="block text-xs font-medium text-slate-600">System Role</label>
-                <select id="lead-role" name="role" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
-                  <option value="">None (position only)</option>
-                  <option value="president">president</option>
-                  <option value="vice_president">vice_president</option>
-                  <option value="secretary">secretary</option>
-                  <option value="treasurer">treasurer</option>
-                  <option value="payment_recorder">payment_recorder</option>
-                  <option value="pro">pro</option>
-                  <option value="admin">admin</option>
-                  <option value="viewer">viewer</option>
+                <label for="lead-role" class="block text-xs font-medium text-slate-600">System Role *</label>
+                <select id="lead-role" name="role" required class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+                  ${canAssignRole('president') ? '<option value="president">president</option>' : ''}
+                  ${canAssignRole('vice_president') ? '<option value="vice_president">vice_president</option>' : ''}
+                  ${canAssignRole('secretary') ? '<option value="secretary">secretary</option>' : ''}
+                  ${canAssignRole('treasurer') ? '<option value="treasurer">treasurer</option>' : ''}
+                  ${canAssignRole('payment_recorder') ? '<option value="payment_recorder">payment_recorder</option>' : ''}
+                  ${canAssignRole('pro') ? '<option value="pro">pro</option>' : ''}
+                  ${canAssignRole('admin') ? '<option value="admin">admin</option>' : ''}
+                  ${canAssignRole('viewer') ? '<option value="viewer">viewer</option>' : ''}
                 </select>
-                <p class="mt-1 text-[11px] text-slate-500">Singular roles already held by someone are marked “taken” — those can only be transferred from the current holder. Viewer is exempt.</p>
-              </div>
-              <div>
-                <label for="lead-start" class="block text-xs font-medium text-slate-600">Start Date *</label>
-                <input id="lead-start" name="startsOn" type="date" required class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
               </div>
             </div>
 
             <div class="grid gap-4 sm:grid-cols-2 items-end">
               <div>
-                <label for="lead-email" class="block text-xs font-medium text-slate-600">Invite Email (if granting role without an account)</label>
-                <input id="lead-email" name="email" type="email" placeholder="member@example.com" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                <label for="lead-email" class="block text-xs font-medium text-slate-600">Invite Email (if granting role without an account) *</label>
+                <input id="lead-email" name="email" type="email" required placeholder="member@example.com" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
                 <p class="mt-1 text-[11px] text-slate-500">An invite link will be emailed so they can set their own password.</p>
               </div>
               <div class="flex flex-wrap items-center justify-between gap-3 pb-1">
@@ -124,14 +138,6 @@ export async function renderGovernanceView(container, group) {
     try {
       const res = await api.getMembers(group.groupId, { status: 'active', limit: 100 });
       activeGroupMembers = res.data.members || [];
-      const options = activeGroupMembers
-        .map(
-          (m) =>
-            `<option value="${escapeHtml(m.id)}">${escapeHtml(m.members.state_code)} — ${escapeHtml(m.members.full_name)}</option>`
-        )
-        .join('');
-      const leadSel = container.querySelector('#lead-member');
-      if (leadSel) leadSel.innerHTML = `<option value="">Select active member</option>${options}`;
     } catch {
       // Handled gracefully
     }
@@ -161,9 +167,10 @@ export async function renderGovernanceView(container, group) {
       activeMemberPositions = new Map(activeAssignments.map((a) => [a.membershipId, a.position]));
       activeMemberRoles = new Map(activeAdmins.map((a) => [a.membershipId, a.role]));
 
-      // Singular roles already held by someone cannot be assigned — only
-      // transferred from the current holder. Disable those options (viewer
-      // is exempt: multiple members may hold read-only access).
+      // Taken singular roles: disabled (transfer-only) for President/VP,
+      // but Platform Admin/Admin may reassign them, so they stay enabled
+      // for those actors. Viewer is exempt (multiple holders allowed).
+      // Options the actor cannot assign at all stay disabled either way.
       const leadRoleSelect = container.querySelector('#lead-role');
       if (leadRoleSelect) {
         const takenRoles = new Set(
@@ -171,11 +178,12 @@ export async function renderGovernanceView(container, group) {
         );
         leadRoleSelect.querySelectorAll('option[value]:not([value=""])').forEach((option) => {
           const taken = takenRoles.has(option.value);
-          option.disabled = taken;
+          option.disabled = !canAssignRole(option.value) || (taken && !canReassignTaken);
           option.textContent = taken ? `${option.value} (taken)` : option.value;
         });
         if (leadRoleSelect.selectedOptions[0]?.disabled) {
-          leadRoleSelect.value = '';
+          const firstEnabled = [...leadRoleSelect.options].find((o) => !o.disabled);
+          if (firstEnabled) leadRoleSelect.value = firstEnabled.value;
         }
       }
 
@@ -432,11 +440,19 @@ export async function renderGovernanceView(container, group) {
       }
       const fd = new FormData(form);
       try {
+        if (!fd.get('membershipId')) {
+          showToast('Search for a member and select them from the list first.', 'error');
+          return;
+        }
+        if (!fd.get('role')) {
+          showToast('Select a system role to assign this position.', 'error');
+          return;
+        }
         const res = await api.assignLeadership(group.groupId, {
           membershipId: fd.get('membershipId'),
           position: fd.get('position'),
           role: fd.get('role') || undefined,
-          startsOn: fd.get('startsOn'),
+          startsOn: new Date().toISOString().slice(0, 10),
           monthlyDuesExempt: fd.get('monthlyDuesExempt') === 'on',
           email: fd.get('email')?.trim() || undefined,
         });
@@ -446,6 +462,8 @@ export async function renderGovernanceView(container, group) {
             : 'Leadership position and role updated.'
         );
         form.reset();
+        const leadFeedback = container.querySelector('#lead-member-feedback');
+        if (leadFeedback) leadFeedback.innerHTML = '';
         auditPage = 1;
         await Promise.all([loadLeadershipAndRoles(), loadAuditLogs()]);
       } catch (error) {
@@ -1000,4 +1018,21 @@ export async function renderGovernanceView(container, group) {
   }
 
   await Promise.all([populateActiveMemberSelects(), loadLeadershipAndRoles(), loadAuditLogs()]);
+
+  // Assign form: search-by-name/state-code member picker (same combobox the
+  // transfer dialogs use), with eligibility feedback against the freshly
+  // loaded position/role maps.
+  if (canManage) {
+    setupMemberSearch({
+      dialog: container,
+      inputId: 'lead-member-search',
+      hiddenId: 'lead-member',
+      suggestionsId: 'lead-member-suggestions',
+      feedbackId: 'lead-member-feedback',
+      submitBtn: container.querySelector('#assign-leadership-form button[type="submit"]'),
+      currentMembershipId: null,
+      successMessage: 'This member can be assigned a position',
+      noun: 'position',
+    });
+  }
 }
