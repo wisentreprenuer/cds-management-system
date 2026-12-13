@@ -156,10 +156,10 @@ export function renderKpiCard({
     tier === 'muted' ? 'text-slate-400' : tier === 'primary' ? 'text-slate-600' : 'text-slate-500';
   const valueClass =
     tier === 'primary'
-      ? `mt-2 text-3xl font-extrabold tracking-tight ${accent}`
+      ? `mt-2 text-3xl font-bold tracking-tight ${accent}`
       : tier === 'muted'
-        ? 'mt-2 text-xl font-semibold text-slate-500'
-        : `mt-2 text-2xl font-bold ${accent}`;
+        ? 'mt-2 text-xl font-medium text-slate-500'
+        : `mt-2 text-2xl font-semibold ${accent}`;
   const hintClass = tier === 'muted' ? 'text-slate-400' : 'text-slate-500';
 
   return `

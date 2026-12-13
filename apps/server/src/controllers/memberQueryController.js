@@ -19,7 +19,7 @@ const allowedStatuses = [
 export async function getGroupMembersController(req, res, next) {
   try {
     const { groupId } = req.params;
-    const { page = '1', limit = '20', status, search } = req.query;
+    const { page = '1', limit = '20', status, search, batch } = req.query;
 
     const parsedPage = Number(page);
     const parsedLimit = Number(limit);
@@ -47,6 +47,16 @@ export async function getGroupMembersController(req, res, next) {
       });
     }
 
+    // Validate batch filter
+    const allowedBatches = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2', 'unassigned'];
+    if (batch !== undefined && !allowedBatches.includes(batch)) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Invalid batch filter.',
+        allowedBatches,
+      });
+    }
+
     // Validate search
     if (search !== undefined && (typeof search !== 'string' || search.trim().length > 100)) {
       return res.status(400).json({
@@ -61,6 +71,7 @@ export async function getGroupMembersController(req, res, next) {
       limit: parsedLimit,
       status,
       search: search?.trim(),
+      batch,
     });
 
     return res.status(200).json({

@@ -21,18 +21,6 @@ export function renderAiAssistView(container, group) {
       ? `I can ${capabilityPhrases.slice(0, -1).join(', ')}, and ${capabilityPhrases[capabilityPhrases.length - 1]}.`
       : `I can ${capabilityPhrases[0]}.`;
 
-  const EXAMPLES = {
-    question: 'How many members have not passed out in this group?',
-    members:
-      'Register these members (all joined 2026-04-01, passing out 2027-03-31):\n' +
-      '1. Adaobi Okafor | State Code: AB/26A/1101 | Call-up: NYSC/ABJ/2026/110011 | Phone: 08011112222\n' +
-      '2. Tunde Balogun | State Code: AB/26A/1102 | Call-up: NYSC/ABJ/2026/110022 | Phone: 08033334444',
-    payments:
-      'AB/26A/4223 paid January and February 2026 via bank transfer.\n' +
-      'AB/26A/0556 paid January 2026 via cash.',
-    waive: 'Waive April 2026 dues for AB/26A/4223',
-  };
-
   const STORAGE_KEY = `cds_ai_chat_${group.groupId}`;
   const MAX_STORED_MESSAGES = 100;
 
@@ -115,16 +103,6 @@ export function renderAiAssistView(container, group) {
                 </svg>
               </button>
             </div>
-            ${
-              canRecord
-                ? `<div class="mt-1 flex items-center gap-1.5 px-1">
-                    <button id="ai-example-payments-btn" type="button" title="Insert a payment recording example" class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-100">
-                      <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2" /><circle cx="12" cy="12" r="2.6" /><path d="M6 12h.01M18 12h.01" /></svg>
-                      <span class="hidden sm:inline">Payment example</span>
-                    </button>
-                  </div>`
-                : ''
-            }
           </div>
           <p class="mt-2.5 px-2 text-center text-[11px] leading-relaxed text-slate-400">
             AI Assist can make mistakes. Executed actions appear as cards in the chat — review them, and reverse any from there.
@@ -140,24 +118,7 @@ export function renderAiAssistView(container, group) {
   const sendBtn = container.querySelector('#ai-chat-send-btn');
   const clearBtn = container.querySelector('#ai-clear-chat-btn');
 
-  const CHIP_ICONS = {
-    question:
-      '<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5Z" /></svg>',
-    members:
-      '<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M19 8v6M22 11h-6" /></svg>',
-    payments:
-      '<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2" /><circle cx="12" cy="12" r="2.6" /><path d="M6 12h.01M18 12h.01" /></svg>',
-    waive:
-      '<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1Z" /><path d="M4 22v-7" /></svg>',
-  };
-
   function welcomeHtml() {
-    const chips = [
-      { key: 'question', label: 'How many members have not passed out?' },
-      ...(canRegister ? [{ key: 'members', label: 'Example: register members' }] : []),
-      ...(canRecord ? [{ key: 'payments', label: 'Example: record payments' }] : []),
-      ...(canRecord ? [{ key: 'waive', label: 'Example: waive dues' }] : []),
-    ];
 
     return `
       <div class="flex h-full flex-col items-center justify-center px-4 py-8 text-center">
@@ -168,26 +129,10 @@ export function renderAiAssistView(container, group) {
             <path d="M5 16l.6 1.6L7.2 18.2l-1.6.6L5 20.4l-.6-1.6L2.8 18.2l1.6-.6L5 16Z" />
           </svg>
         </div>
-        <h3 class="mt-4 text-2xl font-semibold tracking-tight text-slate-900">What can I help with?</h3>
-        <p class="mt-2 max-w-md text-sm leading-relaxed text-slate-500">
+        <h3 class="mt-4 text-[17px] font-semibold tracking-tight text-slate-900">What can I help with?</h3>
+        <p class="mt-2 max-w-md text-[10px] leading-relaxed text-slate-500">
           ${escapeHtml(capabilityText)}
-          ${canRecord ? 'For example: <span class="font-medium text-slate-700">“AB/26A/4223 paid Jan and Feb 2026 via bank transfer”</span>.' : ''}
         </p>
-        <div class="mt-6 flex flex-wrap items-center justify-center gap-2">
-          ${chips
-            .map(
-              (chip) => `
-            <button
-              type="button"
-              data-example="${escapeHtml(chip.key)}"
-              class="ai-example-chip inline-flex items-center gap-2 rounded-full border border-slate-300 bg-white px-4 py-2 text-sm text-slate-700 transition hover:bg-slate-100"
-            >
-              <span class="text-teal-700">${CHIP_ICONS[chip.key] || ''}</span>
-              ${escapeHtml(chip.label)}
-            </button>`
-            )
-            .join('')}
-        </div>
       </div>
     `;
   }
@@ -254,13 +199,6 @@ export function renderAiAssistView(container, group) {
   function autoGrowInput() {
     input.style.height = 'auto';
     input.style.height = `${Math.min(input.scrollHeight, 160)}px`;
-  }
-
-  function fillComposer(text) {
-    input.value = text;
-    autoGrowInput();
-    updateComposerState();
-    input.focus();
   }
 
   async function sendMessage(text) {
@@ -337,13 +275,8 @@ export function renderAiAssistView(container, group) {
     input.focus();
   });
 
-  // The example button inside the composer inserts a sample prompt for review.
-  container.querySelector('#ai-example-payments-btn')?.addEventListener('click', () => {
-    fillComposer(EXAMPLES.payments);
-  });
-
-  // Suggestion chips (welcome screen), Copy buttons, and Reverse buttons
-  // (result cards) all live inside the thread — handle clicks via delegation.
+  // Copy buttons and Reverse buttons (result cards) live inside the
+  // thread — handle their clicks via delegation.
   thread.addEventListener('click', async (e) => {
     const copyBtn = e.target.closest('.ai-copy-btn');
     if (copyBtn) {
@@ -365,13 +298,6 @@ export function renderAiAssistView(container, group) {
           delete copyBtn.dataset.copied;
         }, 1000);
       }
-      return;
-    }
-
-    const chip = e.target.closest('[data-example]');
-    if (chip) {
-      const example = EXAMPLES[chip.dataset.example];
-      if (example) fillComposer(example);
       return;
     }
 

@@ -1,12 +1,14 @@
 import { api } from '../api/client.js';
 import {
   attachAutoCapitalize,
+  batchOptionsHtml,
   escapeHtml,
   formatDate,
   formatNaira,
   normalizeCallUpNumber,
   normalizeFullName,
   statusBadge,
+  syncBatchSelect,
 } from '../utils/format.js';
 import { renderEmpty, renderError, renderLoading, showToast } from '../components/ui.js';
 
@@ -18,6 +20,7 @@ export async function renderMembersView(container, group) {
     limit: 20,
     status: '',
     search: '',
+    batch: '',
     clearanceFilter: 'all',
   };
 
@@ -70,6 +73,13 @@ export async function renderMembersView(container, group) {
               <label for="reg-end" class="block text-sm font-medium text-slate-700">Passing-Out Date *</label>
               <input id="reg-end" name="serviceEndDate" type="date" required class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
             </div>
+            <div>
+              <label for="reg-batch" class="block text-sm font-medium text-slate-700">Batch *</label>
+              <select id="reg-batch" name="batch" required class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                ${batchOptionsHtml()}
+              </select>
+              <p class="mt-1 text-[11px] text-slate-500">Must match the batch letter in the State Code — the stream number is not in the code.</p>
+            </div>
           </div>
           <div class="flex justify-end">
             <button id="reg-submit-btn" type="submit" class="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800">Register Member</button>
@@ -106,6 +116,13 @@ export async function renderMembersView(container, group) {
                 <option value="inactive">Inactive</option>
                 <option value="relocated">Relocated</option>
                 <option value="withdrawn">Withdrawn</option>
+              </select>
+            </div>
+            <div>
+              <label for="member-batch" class="block text-xs font-medium text-slate-600">Batch</label>
+              <select id="member-batch" class="mt-1 block rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+                ${batchOptionsHtml({ placeholder: 'All batches' })}
+                <option value="unassigned">Unassigned</option>
               </select>
             </div>
             <button id="member-search-btn" type="submit" class="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 shadow-xs transition-colors">
@@ -209,6 +226,9 @@ export async function renderMembersView(container, group) {
   if (canEdit) {
     const regForm = container.querySelector('#register-member-form');
     attachAutoCapitalize(regForm.querySelector('#reg-state-code'), 'upper');
+    regForm.querySelector('#reg-state-code').addEventListener('input', (e) => {
+      syncBatchSelect(regForm.querySelector('#reg-batch'), e.target.value);
+    });
     attachAutoCapitalize(regForm.querySelector('#reg-callup'), 'upper');
     attachAutoCapitalize(regForm.querySelector('#reg-fullname'), 'words');
     container.querySelector('#toggle-register-btn').addEventListener('click', () => {
@@ -231,6 +251,7 @@ export async function renderMembersView(container, group) {
           phoneNumber: fd.get('phoneNumber'),
           joinedOn: fd.get('joinedOn'),
           serviceEndDate: fd.get('serviceEndDate'),
+          batch: fd.get('batch'),
         });
         showToast('Member registered successfully.');
         regForm.reset();
@@ -286,6 +307,7 @@ export async function renderMembersView(container, group) {
 
   const applyMemberFilters = async () => {
     state.search = container.querySelector('#member-search').value.trim();
+    state.batch = container.querySelector('#member-batch')?.value || '';
     state.status = statusSelect.value;
     state.page = 1;
     syncQuickFilters();
@@ -300,6 +322,7 @@ export async function renderMembersView(container, group) {
   });
 
   container.querySelector('#member-status').addEventListener('change', applyMemberFilters);
+  container.querySelector('#member-batch')?.addEventListener('change', applyMemberFilters);
 
   let memberSearchTimer = null;
   memberSearchInput.addEventListener('input', () => {
@@ -350,6 +373,10 @@ export async function renderMembersView(container, group) {
                     <td class="px-4 py-3 whitespace-nowrap">
                       <span class="font-semibold text-slate-900">${escapeHtml(m.members.state_code)}</span><br>
                       <span class="text-xs text-slate-500">${escapeHtml(m.members.full_name || '—')}</span>${
+                        m.members.batch
+                          ? `<br><span class="text-xs font-normal text-slate-400">Batch ${escapeHtml(m.members.batch)}</span>`
+                          : ''
+                      }${
                         m.cleared_at
                           ? '<br><span class="mt-1 inline-block"><span class="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">Cleared</span></span>'
                           : ''

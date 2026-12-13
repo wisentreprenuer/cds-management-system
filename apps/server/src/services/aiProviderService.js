@@ -49,13 +49,15 @@ If intent is "register_members", return:
       "fullName": "Full Name",
       "phoneNumber": "08012345678",
       "joinedOn": "YYYY-MM-DD",
-      "serviceEndDate": "YYYY-MM-DD"
+      "serviceEndDate": "YYYY-MM-DD",
+      "batch": "A1"
     }
   ]
 }
 Rules for "register_members":
 - Normalize stateCode and callUpNumber to uppercase without surrounding spaces.
 - Do not invent missing stateCode, callUpNumber, fullName, or phoneNumber; set missing ones to null.
+- "batch" must be one of "A1", "A2", "B1", "B2", "C1", "C2" and its letter must match the batch letter in the stateCode (e.g. AB/26A/0556 -> "A1" or "A2"). The state code only encodes the letter, not the stream number, so only set batch when the prompt states it (explicitly or via a shared batch for the group, e.g. "all Batch A2"); otherwise set null. If a group-wide batch is given, apply it to every member unless overridden.
 - Convert dates to "YYYY-MM-DD". If a group-wide joinedOn or serviceEndDate is given (e.g. "all joined today" or "passing out 2027-04-26"), apply it to every member unless overridden. If joinedOn is omitted and "today" is implied, use "${today}"; otherwise null.
 
 If intent is "record_payments", return:
@@ -344,13 +346,15 @@ Current date: ${today} (current year: ${year}).
 GROUP SNAPSHOT (live data for answering data questions in "chat" replies):
 ${JSON.stringify(groupContext)}
 Rules for data questions: answer ONLY from this snapshot. The snapshot includes currentLeadership (active leadership positions with holder name/state code) and activeAdminRoles (active system roles with holder name/state code) — use them to answer "who is the current President/Treasurer/..." questions, naming the holder. Never invent member names, state codes, or amounts. If the snapshot does not contain the answer (e.g. an individual member's balance), say you don't have that detail here and point the user to the relevant page (Members, Payments, Monthly Dues, Custom Dues, Reports, or Dashboard). Amounts are in Nigerian Naira.
+Rules for permission questions ("who can record payments?", "can I waive dues?"): answer ONLY from snapshot.permissions and snapshot.currentUserRole. Permissions are NOT based on seniority or job title — for example, only treasurer and payment_recorder can record payments or mark dues paid/waived; president, vice_president, and secretary CANNOT, even though they outrank them. Never claim a role can do something unless its name appears in the relevant permissions list. For "can I..." questions, compare currentUserRole against the relevant list and answer directly.
 
 Task entry schemas and rules:
 
 "register_members" entries items:
-{ "stateCode": "UPPERCASE_STATE_CODE", "callUpNumber": "UPPERCASE_CALL_UP_NUMBER", "fullName": "Full Name", "phoneNumber": "08012345678", "joinedOn": "YYYY-MM-DD", "serviceEndDate": "YYYY-MM-DD" }
+{ "stateCode": "UPPERCASE_STATE_CODE", "callUpNumber": "UPPERCASE_CALL_UP_NUMBER", "fullName": "Full Name", "phoneNumber": "08012345678", "joinedOn": "YYYY-MM-DD", "serviceEndDate": "YYYY-MM-DD", "batch": "A1" }
 - Normalize stateCode and callUpNumber to uppercase without surrounding spaces.
 - Do not invent missing stateCode, callUpNumber, fullName, or phoneNumber; set missing ones to null.
+- "batch" must be one of "A1", "A2", "B1", "B2", "C1", "C2" and its letter must match the batch letter in the stateCode (e.g. AB/26A/0556 -> "A1" or "A2"). Only set batch when the prompt states it (explicitly or as a group-wide batch like "all Batch A2"); otherwise set null.
 - Convert dates to "YYYY-MM-DD". If a group-wide joinedOn or serviceEndDate is given (e.g. "all joined today" or "passing out 2027-04-26"), apply it to every member unless overridden. If joinedOn is omitted and "today" is implied, use "${today}"; otherwise null.
 
 "record_payments" entries items:
@@ -420,6 +424,7 @@ ${JSON.stringify(groupContext)}
 The snapshot covers group totals and current leadership/admin roles. For anything more specific (individual members, their dues/payments, lists filtered any way), use the tools.
 
 Rules:
+- PERMISSIONS ARE AUTHORITATIVE IN THE SNAPSHOT (snapshot.permissions + snapshot.currentUserRole) AND ARE NOT BASED ON SENIORITY OR TITLES. Answer "who can do X" by naming exactly the roles in the relevant permissions list, and "can I do X" by checking whether currentUserRole is in that list. In particular: ONLY treasurer and payment_recorder can record payments or mark dues paid/waived/unpaid — president, vice_president, and secretary CANNOT record payments (they can register members instead). Only treasurer can clear members. Never infer a permission from a role's seniority.
 - Amounts from tools/snapshot are decimal Nigerian Naira values (e.g. "4500.00"). Format them readably (e.g. ₦4,500) when presenting.
 - If a tool returns an error or no results, say so plainly and offer the closest alternative you found.
 - Never invent data. If you truly cannot find the answer with the tools and snapshot, say what you could not check and point the user to the relevant page (Members, Payments, Monthly Dues, Custom Dues, Reports, or Dashboard).

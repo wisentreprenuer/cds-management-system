@@ -36,8 +36,7 @@ export async function renderPaymentsView(container, group) {
           <div>
             <label for="pay-state-code" class="block text-xs font-medium text-slate-700">State Code *</label>
             <div class="mt-1 flex flex-wrap items-center gap-2">
-              <input id="pay-state-code" name="stateCode" type="search" list="pay-members-datalist" required autocorrect="off" autocapitalize="characters" placeholder="Search state code or name..." class="block w-full sm:w-[30%] rounded-lg border border-slate-300 px-3 py-1.5 text-sm" />
-              <datalist id="pay-members-datalist"></datalist>
+              <input id="pay-state-code" name="stateCode" type="search" required autocorrect="off" autocapitalize="characters" placeholder="Enter State Code, e.g. AB/26A/4223" class="block w-full sm:w-[30%] rounded-lg border border-slate-300 px-3 py-1.5 text-sm" />
               <button id="load-obligations-btn" type="button" class="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-60">
                 <svg id="load-dues-icon" class="h-3.5 w-3.5 shrink-0 origin-center text-teal-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
@@ -77,7 +76,7 @@ export async function renderPaymentsView(container, group) {
 
               <div class="flex flex-wrap items-end justify-between gap-3">
                 <div id="pay-month-picker-wrap" class="min-w-[180px] flex-1 max-w-xs">
-                  <label for="pay-billing-month" class="block text-xs font-medium text-slate-700">Month Being Paid For</label>
+                  <label for="pay-billing-month" class="block text-xs font-medium text-slate-700">Add a Month to the Selection</label>
                   <input
                     id="pay-billing-month"
                     name="billingMonth"
@@ -125,7 +124,6 @@ export async function renderPaymentsView(container, group) {
     const customSelectInput = container.querySelector('#pay-custom-due-select');
     const previewBox = container.querySelector('#pay-obligations-preview');
     const memberStatusEl = container.querySelector('#pay-member-status');
-    const membersDatalist = container.querySelector('#pay-members-datalist');
     const loadDuesBtn = container.querySelector('#load-obligations-btn');
     const loadDuesIcon = container.querySelector('#load-dues-icon');
     const loadDuesLabel = container.querySelector('#load-dues-label');
@@ -134,20 +132,6 @@ export async function renderPaymentsView(container, group) {
     let groupCustomDues = [];
     let verifiedMemberCode = null;
     const selectedIds = new Set();
-
-    api
-      .getMembers(group.groupId, { limit: 100 })
-      .then((res) => {
-        if (membersDatalist) {
-          membersDatalist.innerHTML = (res.data.members || [])
-            .map(
-              (m) =>
-                `<option value="${escapeHtml(m.members.state_code)}">${escapeHtml(m.members.full_name)}</option>`
-            )
-            .join('');
-        }
-      })
-      .catch(() => {});
 
     api
       .getCustomDues(group.groupId)
@@ -254,7 +238,23 @@ export async function renderPaymentsView(container, group) {
             ? `<p class="mb-2 rounded bg-amber-50 border border-amber-200 px-2.5 py-1.5 text-amber-800">This member has no unpaid obligation for <strong>${escapeHtml(pickedCustomName)}</strong> (either not assigned or already paid).</p>`
             : ''
         }
-        <div class="space-y-2">
+        ${
+          category === 'monthly'
+            ? `<div class="flex flex-wrap gap-2">
+          ${filtered
+            .map((o) => {
+              const isChecked = selectedIds.has(o.id);
+              return `
+            <label class="month-chip inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition ${isChecked ? 'border-teal-500 bg-teal-50 text-teal-900' : 'border-slate-300 bg-white text-slate-700 hover:border-slate-400'}">
+              <input type="checkbox" class="alloc-check accent-teal-700" data-id="${escapeHtml(o.id)}" data-max="${escapeHtml(o.outstandingBalance)}" ${isChecked ? 'checked' : ''} />
+              <span class="font-semibold">${escapeHtml(formatMonthLabel(o.billingPeriod))}</span>
+              <span class="${isChecked ? 'text-teal-700' : 'text-slate-500'}">${escapeHtml(formatNaira(o.outstandingBalance))}</span>
+            </label>
+          `;
+            })
+            .join('')}
+        </div>`
+            : `<div class="space-y-2">
           ${filtered
             .map((o) => {
               const isChecked = selectedIds.has(o.id);
@@ -263,8 +263,8 @@ export async function renderPaymentsView(container, group) {
               <label class="inline-flex items-center gap-2 text-xs text-slate-800 cursor-pointer">
                 <input type="checkbox" class="alloc-check accent-teal-700" data-id="${escapeHtml(o.id)}" data-max="${escapeHtml(o.outstandingBalance)}" ${isChecked ? 'checked' : ''} />
                 <span>
-                  <strong>${o.dueType === 'monthly' ? escapeHtml(formatMonthLabel(o.billingPeriod)) : escapeHtml(o.dueName)}</strong>
-                  ${o.dueType === 'custom' && o.dueDate ? `<span class="text-slate-500"> (Due ${escapeHtml(formatDate(o.dueDate))})</span>` : ''}
+                  <strong>${escapeHtml(o.dueName)}</strong>
+                  ${o.dueDate ? `<span class="text-slate-500"> (Due ${escapeHtml(formatDate(o.dueDate))})</span>` : ''}
                 </span>
               </label>
               <span class="text-xs font-semibold text-slate-900">${escapeHtml(formatNaira(o.outstandingBalance))}</span>
@@ -272,7 +272,8 @@ export async function renderPaymentsView(container, group) {
           `;
             })
             .join('')}
-        </div>
+        </div>`
+        }
         <div class="mt-3 flex flex-wrap items-center justify-between gap-3">
           <p id="pay-selected-summary" class="text-[11px] font-medium text-teal-800"></p>
           <button id="pay-multi-submit-btn" type="submit" class="shrink-0 rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50">Record Selected Payments</button>
@@ -296,6 +297,15 @@ export async function renderPaymentsView(container, group) {
             ? `${checkedBoxes.length} selected — Total: ${formatNaira(total)}`
             : 'No obligations selected yet.';
         }
+        if (singleSubmitBtn) {
+          singleSubmitBtn.textContent = checkedBoxes.length
+            ? category === 'monthly'
+              ? `Record Payment (${checkedBoxes.length} month${checkedBoxes.length > 1 ? 's' : ''})`
+              : `Record Payment (${checkedBoxes.length} selected)`
+            : category === 'monthly'
+              ? 'Record Month Payment'
+              : 'Record Custom Payment';
+        }
       };
 
       syncTotalAmount();
@@ -303,11 +313,21 @@ export async function renderPaymentsView(container, group) {
         cb.addEventListener('change', () => {
           if (cb.checked) selectedIds.add(cb.dataset.id);
           else selectedIds.delete(cb.dataset.id);
-          const row = cb.closest('div');
-          row?.classList.toggle('border-teal-400', cb.checked);
-          row?.classList.toggle('ring-1', cb.checked);
-          row?.classList.toggle('ring-teal-200', cb.checked);
-          row?.classList.toggle('border-slate-200', !cb.checked);
+          const chip = cb.closest('.month-chip');
+          if (chip) {
+            chip.classList.toggle('border-teal-500', cb.checked);
+            chip.classList.toggle('bg-teal-50', cb.checked);
+            chip.classList.toggle('text-teal-900', cb.checked);
+            chip.classList.toggle('border-slate-300', !cb.checked);
+            chip.classList.toggle('bg-white', !cb.checked);
+            chip.classList.toggle('text-slate-700', !cb.checked);
+          } else {
+            const row = cb.closest('div');
+            row?.classList.toggle('border-teal-400', cb.checked);
+            row?.classList.toggle('ring-1', cb.checked);
+            row?.classList.toggle('ring-teal-200', cb.checked);
+            row?.classList.toggle('border-slate-200', !cb.checked);
+          }
           syncTotalAmount();
         });
       });
@@ -407,7 +427,8 @@ export async function renderPaymentsView(container, group) {
         );
         if (memberStatusEl) {
           const outstandingClass = totalOutstanding > 0 ? 'text-rose-700' : 'text-emerald-700';
-          memberStatusEl.innerHTML = `<span class="block text-emerald-700 font-medium">✓ Registered in this CDS group (${escapeHtml(verifiedMemberCode)})</span><span class="block ${outstandingClass} font-semibold">Total Outstanding: ${escapeHtml(formatNaira(totalOutstanding))}</span>`;
+          const memberName = res.data.member?.fullName || '';
+          memberStatusEl.innerHTML = `<span class="block text-emerald-700 font-medium">✓ ${memberName ? `<strong>${escapeHtml(memberName)}</strong> ` : ''}(${escapeHtml(verifiedMemberCode)}) — Registered in this CDS group</span><span class="block ${outstandingClass} font-semibold">Total Outstanding: ${escapeHtml(formatNaira(totalOutstanding))}</span>`;
         }
         renderFilteredObligations();
         return true;
@@ -434,37 +455,23 @@ export async function renderPaymentsView(container, group) {
     monthPickerInput?.addEventListener('change', renderFilteredObligations);
     customSelectInput?.addEventListener('change', renderFilteredObligations);
 
-    const isMobileDevice = () =>
-      window.matchMedia('(max-width: 767px)').matches ||
-      window.matchMedia('(pointer: coarse)').matches;
-
-    let stateLookupTimer = null;
+    // Explicit search only: typing alone never fetches. Editing the code
+    // clears the previously verified member/result; clicking Load Dues
+    // (or pressing Enter in the field) looks the member up and shows
+    // their dues in the preview below.
     stateCodeInput.addEventListener('input', () => {
       verifiedMemberCode = null;
       if (memberStatusEl) memberStatusEl.innerHTML = '';
-      clearTimeout(stateLookupTimer);
-      if (isMobileDevice()) return;
-      const val = stateCodeInput.value.trim();
-      if (val.length >= 4) {
-        stateLookupTimer = setTimeout(() => {
-          fetchMemberObligations(false);
-        }, 450);
-      }
     });
 
-    stateCodeInput.addEventListener('blur', () => {
-      clearTimeout(stateLookupTimer);
-      if (isMobileDevice()) return;
-      if (
-        stateCodeInput.value.trim() &&
-        verifiedMemberCode !== stateCodeInput.value.trim().toUpperCase()
-      ) {
-        fetchMemberObligations(false);
+    stateCodeInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        fetchMemberObligations(true);
       }
     });
 
     container.querySelector('#load-obligations-btn').addEventListener('click', () => {
-      clearTimeout(stateLookupTimer);
       fetchMemberObligations(true);
     });
 
@@ -486,11 +493,18 @@ export async function renderPaymentsView(container, group) {
       const isMultiSubmit = submitterId === 'pay-multi-submit-btn';
 
       let allocations = [];
-      if (isMultiSubmit) {
-        allocations = [...previewBox.querySelectorAll('.alloc-check:checked')].map((cb) => ({
+      // Whatever months/dues are checked is exactly what gets recorded,
+      // whichever submit button was used. The single month/custom pickers
+      // above are only a shortcut that pre-checks their entry (and the
+      // fallback when nothing is checked).
+      const checkedAllocations = [...previewBox.querySelectorAll('.alloc-check:checked')].map(
+        (cb) => ({
           obligationId: cb.dataset.id,
           amount: Number(cb.dataset.max || 0),
-        }));
+        })
+      );
+      if (checkedAllocations.length > 0) {
+        allocations = checkedAllocations;
       } else if (category === 'monthly') {
         const pickedMonth = monthPickerInput?.value || '';
         const pickedPeriod = pickedMonth ? `${pickedMonth}-01` : '';

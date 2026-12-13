@@ -152,10 +152,11 @@ export const api = {
     apiRequest(`/api/groups/${groupId}/analytics/monthly-dues/performance`),
 
   // Members
-  getMembers: (groupId, { page = 1, limit = 20, status = '', search = '' } = {}) => {
+  getMembers: (groupId, { page = 1, limit = 20, status = '', search = '', batch = '' } = {}) => {
     const params = new URLSearchParams({ page: String(page), limit: String(limit) });
     if (status) params.set('status', status);
     if (search) params.set('search', search);
+    if (batch) params.set('batch', batch);
     return apiRequest(`/api/groups/${groupId}/members?${params.toString()}`);
   },
   getMemberDetails: (groupId, membershipId) =>

@@ -9,7 +9,11 @@ import {
   buildAiChatAnswerSystemPrompt,
 } from './aiProviderService.js';
 import { executeAiChatTool, AI_CHAT_TOOL_DECLARATIONS } from './aiChatToolsService.js';
-import { registerMember, updateMemberObligationStatus } from './memberService.js';
+import {
+  registerMember,
+  updateMemberObligationStatus,
+  validateMemberBatch,
+} from './memberService.js';
 import { recordPayment } from './paymentService.js';
 
 const MONTH_REGEX = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -401,6 +405,7 @@ export async function validateAndPreviewBulkMembers({ groupId, rawEntries }) {
     phoneNumber: typeof raw?.phoneNumber === 'string' ? raw.phoneNumber.trim() : '',
     joinedOn: typeof raw?.joinedOn === 'string' ? raw.joinedOn.trim() : '',
     serviceEndDate: typeof raw?.serviceEndDate === 'string' ? raw.serviceEndDate.trim() : '',
+    batch: typeof raw?.batch === 'string' ? raw.batch.trim().toUpperCase() : '',
   }));
 
   const uniqueStateCodes = [...new Set(normalizedEntries.map((e) => e.stateCode).filter(Boolean))];
@@ -459,6 +464,16 @@ export async function validateAndPreviewBulkMembers({ groupId, rawEntries }) {
       errors.push('Passing-Out Date cannot precede Joined Date.');
     }
 
+    if (!entry.batch) {
+      errors.push('Missing Batch (expected A1, A2, B1, B2, C1 or C2).');
+    } else {
+      try {
+        validateMemberBatch(entry.batch, entry.stateCode);
+      } catch (batchError) {
+        errors.push(batchError.message);
+      }
+    }
+
     if (entry.stateCode) {
       if (seenStateCodes.has(entry.stateCode)) {
         errors.push(`Duplicate State Code "${entry.stateCode}" in this prompt.`);
@@ -515,6 +530,7 @@ export async function executeApprovedBulkMembers({ groupId, items, actorId }) {
         groupId,
         joinedOn: item.joinedOn,
         serviceEndDate: item.serviceEndDate,
+        batch: item.batch || undefined,
       });
       succeededCount++;
       results.push({
@@ -1088,6 +1104,25 @@ export async function runAiAssistChat({
   } catch (contextError) {
     console.error('Failed to build AI chat group context:', contextError.message);
   }
+
+  // Authoritative permission facts for "who can do X / can I do X" questions,
+  // derived from the same role lists the routes enforce. Without this the
+  // model infers permissions from titles/seniority and gets them wrong
+  // (e.g. claiming a President can record payments, when only treasurer and
+  // payment_recorder can). currentUserRole lets it answer for the asker.
+  groupContext.currentUserRole = role ?? null;
+  groupContext.permissions = {
+    recordPayments: AI_ASSIST_INTENT_ROLES.record_payments,
+    updateDuesStatus: AI_ASSIST_INTENT_ROLES.update_dues_status,
+    registerMembers: AI_ASSIST_INTENT_ROLES.register_members,
+    clearMembers: ['treasurer'],
+    createCustomDues: ['admin', 'president', 'vice_president'],
+    setMonthlyDuesRateOrGenerate: ['admin', 'president', 'vice_president'],
+    viewAuditLogs: ['admin', 'president', 'vice_president', 'secretary', 'treasurer', 'viewer', 'pro'],
+    useAiAssist: [
+      ...new Set(Object.values(AI_ASSIST_INTENT_ROLES).flat()),
+    ],
+  };
 
   const parsed = await chatWithAiAssist(history, groupContext);
 

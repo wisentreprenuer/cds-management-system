@@ -24,6 +24,7 @@ export async function registerMemberController(req, res, next) {
       phoneNumber,
       joinedOn,
       serviceEndDate,
+      batch,
     } = req.body;
 
     const groupId = req.params.groupId;
@@ -59,6 +60,7 @@ export async function registerMemberController(req, res, next) {
       groupId,
       joinedOn,
       serviceEndDate,
+      batch,
     });
 
     res.status(201).json(result);
@@ -115,7 +117,8 @@ export async function markMemberRelocatedController(req, res, next) {
 export async function updateMemberController(req, res, next) {
   try {
     const { groupId, membershipId } = req.params;
-    const { stateCode, callUpNumber, fullName, phoneNumber, joinedOn, serviceEndDate } = req.body;
+    const { stateCode, callUpNumber, fullName, phoneNumber, joinedOn, serviceEndDate, batch } =
+      req.body;
 
     if (stateCode !== undefined && (typeof stateCode !== 'string' || !stateCode.trim())) {
       return res.status(400).json({
@@ -162,7 +165,8 @@ export async function updateMemberController(req, res, next) {
       fullName === undefined &&
       phoneNumber === undefined &&
       joinedOn === undefined &&
-      serviceEndDate === undefined
+      serviceEndDate === undefined &&
+      batch === undefined
     ) {
       return res.status(400).json({
         status: 'error',
@@ -179,6 +183,7 @@ export async function updateMemberController(req, res, next) {
       phoneNumber,
       joinedOn,
       serviceEndDate,
+      batch,
       actorId: req.user.id,
     });
 

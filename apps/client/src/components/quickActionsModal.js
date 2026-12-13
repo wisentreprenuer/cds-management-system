@@ -1,12 +1,14 @@
 import { api } from '../api/client.js';
 import {
   attachAutoCapitalize,
+  batchOptionsHtml,
   escapeHtml,
   formatDate,
   formatMonthLabel,
   formatNaira,
   normalizeCallUpNumber,
   normalizeFullName,
+  syncBatchSelect,
 } from '../utils/format.js';
 import { showToast } from './ui.js';
 
@@ -499,6 +501,13 @@ export function openQuickMemberModal(group, onSuccess) {
           <label for="qm-phone" class="block text-xs font-medium text-slate-700">Phone Number *</label>
           <input id="qm-phone" name="phoneNumber" type="tel" required class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
         </div>
+        <div>
+          <label for="qm-batch" class="block text-xs font-medium text-slate-700">Batch *</label>
+          <select id="qm-batch" name="batch" required class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+            ${batchOptionsHtml()}
+          </select>
+          <p class="mt-1 text-[11px] text-slate-500">Must match the batch letter in the State Code — the stream number is not in the code.</p>
+        </div>
         <div class="grid grid-cols-2 gap-3">
           <div>
             <label for="qm-joined" class="block text-xs font-medium text-slate-700">Joined Date *</label>
@@ -518,6 +527,9 @@ export function openQuickMemberModal(group, onSuccess) {
   );
 
   attachAutoCapitalize(dialog.querySelector('#qm-state'), 'upper');
+  dialog.querySelector('#qm-state').addEventListener('input', (e) => {
+    syncBatchSelect(dialog.querySelector('#qm-batch'), e.target.value);
+  });
   attachAutoCapitalize(dialog.querySelector('#qm-callup'), 'upper');
   attachAutoCapitalize(dialog.querySelector('#qm-name'), 'words');
   dialog.querySelector('[data-cancel-qm]').addEventListener('click', () => dialog.close());
@@ -535,6 +547,7 @@ export function openQuickMemberModal(group, onSuccess) {
         phoneNumber: fd.get('phoneNumber'),
         joinedOn: fd.get('joinedOn'),
         serviceEndDate: fd.get('serviceEndDate'),
+        batch: fd.get('batch'),
       });
       showToast('Member registered successfully.');
       dialog.close();

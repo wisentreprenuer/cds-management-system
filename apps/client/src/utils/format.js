@@ -83,6 +83,46 @@ export function normalizeCallUpNumber(callUpNumber) {
   return callUpNumber.trim().toUpperCase();
 }
 
+export const MEMBER_BATCHES = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
+
+// The State Code encodes the batch letter (AB/26A/0556 -> A) and sometimes
+// the stream digit too (AB/26B1/0552 -> B1). The stream is otherwise
+// captured manually at registration.
+export function parseStateCodeBatchInfo(stateCode) {
+  const match = /^[A-Z]{2}\/\d{2}([A-Z])(\d)?\//i.exec(String(stateCode || '').trim());
+  if (!match) return { letter: null, stream: null };
+  return { letter: match[1].toUpperCase(), stream: match[2] || null };
+}
+
+// Options for a batch <select>. The placeholder option (empty value) covers
+// both "Select batch" and filter placeholders like "All batches".
+export function batchOptionsHtml({ placeholder = 'Select batch', selected = '' } = {}) {
+  const placeholderOption = `<option value=""${selected ? '' : ' selected'}>${escapeHtml(placeholder)}</option>`;
+  const options = MEMBER_BATCHES.map(
+    (batch) =>
+      `<option value="${batch}"${batch === selected ? ' selected' : ''}>Batch ${batch}</option>`
+  ).join('');
+  return placeholderOption + options;
+}
+
+// Restricts a batch <select> to the batch letter encoded in the given State
+// Code (disabling other letters' options) and pre-selects the stream when
+// the code contains it. With no parseable letter, all options are enabled.
+export function syncBatchSelect(select, stateCodeValue) {
+  if (!select) return;
+  const { letter, stream } = parseStateCodeBatchInfo(stateCodeValue);
+  [...select.options].forEach((option) => {
+    if (!option.value) return;
+    option.disabled = Boolean(letter && !option.value.startsWith(letter));
+  });
+  const derived = letter && stream ? `${letter}${stream}` : null;
+  if (derived && MEMBER_BATCHES.includes(derived)) {
+    select.value = derived;
+  } else if (select.selectedOptions[0]?.disabled) {
+    select.value = '';
+  }
+}
+
 export function attachAutoCapitalize(input, mode = 'words') {
   if (!input) return;
   input.setAttribute('autocapitalize', mode === 'upper' ? 'characters' : 'words');

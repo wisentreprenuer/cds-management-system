@@ -54,7 +54,7 @@ async function listMembersTool({ groupId, args }) {
         joined_on,
         service_end_date,
         cleared_at,
-        members!inner (state_code, full_name, phone_number)
+        members!inner (state_code, full_name, phone_number, batch)
       `,
       { count: 'exact' }
     )
@@ -68,6 +68,17 @@ async function listMembersTool({ groupId, args }) {
       return { error: `Invalid status "${args.status}".` };
     }
     query = query.eq('status', status);
+  }
+
+  if (typeof args.batch === 'string' && args.batch.trim()) {
+    const batch = args.batch.trim().toUpperCase();
+    if (batch === 'UNASSIGNED') {
+      query = query.is('members.batch', null);
+    } else if (['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].includes(batch)) {
+      query = query.eq('members.batch', batch);
+    } else {
+      return { error: `Invalid batch "${args.batch}".` };
+    }
   }
 
   if (typeof args.cleared === 'boolean') {
@@ -104,6 +115,7 @@ async function listMembersTool({ groupId, args }) {
       stateCode: m.members.state_code,
       fullName: m.members.full_name,
       phoneNumber: m.members.phone_number,
+      batch: m.members.batch,
       status: m.status,
       joinedOn: m.joined_on,
       serviceEndDate: m.service_end_date,
@@ -372,6 +384,11 @@ export const AI_CHAT_TOOL_DECLARATIONS = [
           description: 'One of: active, completed, inactive, relocated, withdrawn.',
         },
         search: { type: 'STRING', description: 'Search by state code or name fragment.' },
+        batch: {
+          type: 'STRING',
+          description:
+            'NYSC batch filter: A1, A2, B1, B2, C1 or C2, or UNASSIGNED for members whose batch stream is not yet recorded.',
+        },
         cleared: { type: 'BOOLEAN', description: 'If true, only cleared members; if false, only not-cleared.' },
         passedOut: {
           type: 'BOOLEAN',

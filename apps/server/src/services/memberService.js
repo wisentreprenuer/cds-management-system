@@ -45,6 +45,42 @@ async function ensureMonthlyRateCoversJoinedDate(groupId, joinedOn) {
   }
 }
 
+export const MEMBER_BATCHES = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
+
+// The State Code encodes the batch letter (segment 2, e.g. AB/26A/0556 -> A,
+// AB/26B1/0552 -> B with stream 1) but usually not the stream number, which
+// is captured at registration. Returns the letter, or null if the code does
+// not follow the expected pattern.
+export function parseStateCodeBatchLetter(stateCode) {
+  const match = /^[A-Z]{2}\/\d{2}([A-Z])\d?\//i.exec(String(stateCode || '').trim().toUpperCase());
+  return match ? match[1] : null;
+}
+
+// Validates/normalizes a batch value for a member. Empty/null clears to
+// null (used for existing members whose stream is not yet confirmed).
+export function validateMemberBatch(batch, stateCode) {
+  if (batch === undefined || batch === null || String(batch).trim() === '') {
+    return null;
+  }
+  const normalized = String(batch).trim().toUpperCase();
+  if (!MEMBER_BATCHES.includes(normalized)) {
+    const err = new Error(
+      `Invalid batch "${batch}". Allowed batches: ${MEMBER_BATCHES.join(', ')}.`
+    );
+    err.statusCode = 400;
+    throw err;
+  }
+  const letter = parseStateCodeBatchLetter(stateCode);
+  if (letter && normalized[0] !== letter) {
+    const err = new Error(
+      `Batch ${normalized} does not match the batch letter ${letter} in State Code ${stateCode}.`
+    );
+    err.statusCode = 400;
+    throw err;
+  }
+  return normalized;
+}
+
 // Register Members
 export async function registerMember({
   stateCode,
@@ -54,11 +90,16 @@ export async function registerMember({
   groupId,
   joinedOn,
   serviceEndDate,
+  batch,
 }) {
+  const normalizedStateCode =
+    typeof stateCode === 'string' ? stateCode.trim().toUpperCase() : stateCode;
+  const normalizedBatch = validateMemberBatch(batch, normalizedStateCode);
+
   await ensureMonthlyRateCoversJoinedDate(groupId, joinedOn);
 
   const { data, error } = await supabase.rpc('register_cds_member', {
-    p_state_code: typeof stateCode === 'string' ? stateCode.trim().toUpperCase() : stateCode,
+    p_state_code: normalizedStateCode,
     p_call_up_number: normalizeCallUpNumber(callUpNumber),
     p_registration_number: null,
     p_full_name: normalizeFullName(fullName),
@@ -69,6 +110,14 @@ export async function registerMember({
   });
 
   if (error) throw error;
+
+  if (normalizedBatch) {
+    const { error: batchError } = await supabase
+      .from('members')
+      .update({ batch: normalizedBatch })
+      .eq('state_code', normalizedStateCode);
+    if (batchError) throw batchError;
+  }
 
   return data;
 }
@@ -117,6 +166,7 @@ export async function updateMemberDetails({
   phoneNumber,
   joinedOn,
   serviceEndDate,
+  batch,
   actorId,
 }) {
   const { data: membership, error: membershipError } = await supabase
@@ -176,6 +226,10 @@ export async function updateMemberDetails({
   if (phoneNumber !== undefined) {
     memberUpdates.phone_number =
       typeof phoneNumber === 'string' && phoneNumber.trim() ? phoneNumber.trim() : null;
+  }
+  if (batch !== undefined) {
+    const effectiveStateCode = memberUpdates.state_code ?? membership.members.state_code;
+    memberUpdates.batch = validateMemberBatch(batch, effectiveStateCode);
   }
 
   if (Object.keys(memberUpdates).length > 0) {

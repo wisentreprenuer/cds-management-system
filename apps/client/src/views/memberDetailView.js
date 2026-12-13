@@ -1,6 +1,7 @@
 import { api } from '../api/client.js';
 import {
   attachAutoCapitalize,
+  batchOptionsHtml,
   escapeHtml,
   formatDate,
   formatNaira,
@@ -8,6 +9,7 @@ import {
   normalizeCallUpNumber,
   normalizeFullName,
   statusBadge,
+  syncBatchSelect,
 } from '../utils/format.js';
 import { downloadMemberStatementPdf } from '../utils/pdfReports.js';
 import { renderEmpty, renderError, renderLoading, showToast } from '../components/ui.js';
@@ -103,6 +105,10 @@ export async function renderMemberDetailView(container, group, membershipId) {
                 <dd class="mt-0.5 font-medium text-slate-900">${escapeHtml(d.members.phone_number || '—')}</dd>
               </div>
               <div>
+                <dt class="text-xs font-medium text-slate-500">Batch</dt>
+                <dd class="mt-0.5 font-medium text-slate-900">${d.members.batch ? `Batch ${escapeHtml(d.members.batch)}` : '—'}</dd>
+              </div>
+              <div>
                 <dt class="text-xs font-medium text-slate-500">Position</dt>
                 <dd class="mt-0.5 font-medium text-slate-900">${escapeHtml(positionLabel)}</dd>
               </div>
@@ -152,6 +158,13 @@ export async function renderMemberDetailView(container, group, membershipId) {
                 <div>
                   <label for="edit-phone" class="block text-xs font-medium text-slate-600">Phone Number</label>
                   <input id="edit-phone" name="phoneNumber" type="tel" value="${escapeHtml(d.members.phone_number || '')}" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                </div>
+                <div>
+                  <label for="edit-batch" class="block text-xs font-medium text-slate-600">Batch</label>
+                  <select id="edit-batch" name="batch" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                    ${batchOptionsHtml({ selected: d.members.batch || '' })}
+                  </select>
+                  <p class="mt-1 text-[11px] text-slate-500">Leave blank if the stream is not yet confirmed. Must match the State Code letter.</p>
                 </div>
                 <div class="grid gap-3 sm:grid-cols-2">
                   <div>
@@ -554,6 +567,12 @@ export async function renderMemberDetailView(container, group, membershipId) {
       const editForm = container.querySelector('#edit-member-form');
       if (editForm) {
         attachAutoCapitalize(editForm.querySelector('#edit-state-code'), 'upper');
+        const editBatchSelect = editForm.querySelector('#edit-batch');
+        const editStateCodeInput = editForm.querySelector('#edit-state-code');
+        syncBatchSelect(editBatchSelect, editStateCodeInput.value);
+        editStateCodeInput.addEventListener('input', (e) => {
+          syncBatchSelect(editBatchSelect, e.target.value);
+        });
         attachAutoCapitalize(editForm.querySelector('#edit-callup'), 'upper');
         attachAutoCapitalize(editForm.querySelector('#edit-fullname'), 'words');
         editForm.addEventListener('submit', async (e) => {
@@ -570,6 +589,7 @@ export async function renderMemberDetailView(container, group, membershipId) {
               phoneNumber: fd.get('phoneNumber'),
               joinedOn: fd.get('joinedOn'),
               serviceEndDate: fd.get('serviceEndDate') || null,
+              batch: fd.get('batch') || null,
             });
             showToast('Member updated.');
             await load();

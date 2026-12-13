@@ -7,6 +7,7 @@ import {
   validateAndPreviewBulkMembers,
   validateAndPreviewBulkPayments,
 } from '../src/services/aiAssistService.js';
+import { validateMemberBatch } from '../src/services/memberService.js';
 
 const TEST_GROUP_ID = '11111111-1111-1111-1111-111111111111';
 
@@ -82,6 +83,21 @@ test('normalizeChatMessages sanitizes history for the chat model', () => {
   assert.equal(trimmed[0].content, 'message 10');
 });
 
+test('validateMemberBatch enforces allowed values and State Code letter match', () => {
+  assert.equal(validateMemberBatch('a1', 'AB/26A/0556'), 'A1');
+  assert.equal(validateMemberBatch('B1', 'AB/26B1/0552'), 'B1');
+  assert.equal(validateMemberBatch('', 'AB/26A/0556'), null);
+  assert.equal(validateMemberBatch(undefined, 'AB/26A/0556'), null);
+  assert.throws(
+    () => validateMemberBatch('B1', 'AB/26A/0556'),
+    (err) => err.statusCode === 400 && /does not match the batch letter A/.test(err.message)
+  );
+  assert.throws(
+    () => validateMemberBatch('D1', 'AB/26A/0556'),
+    (err) => err.statusCode === 400 && /Invalid batch/.test(err.message)
+  );
+});
+
 test('validateAndPreviewBulkMembers catches missing fields, bad dates, and intra-batch duplicates', async () => {
   const preview = await validateAndPreviewBulkMembers({
     groupId: TEST_GROUP_ID,
@@ -93,6 +109,7 @@ test('validateAndPreviewBulkMembers catches missing fields, bad dates, and intra
         phoneNumber: '08011110001',
         joinedOn: '2026-04-01',
         serviceEndDate: '2027-03-31',
+        batch: 'A1',
       },
       {
         stateCode: 'ZZ/26A/9901',
@@ -101,6 +118,7 @@ test('validateAndPreviewBulkMembers catches missing fields, bad dates, and intra
         phoneNumber: '08011110002',
         joinedOn: '2026-04-01',
         serviceEndDate: '2026-03-01',
+        batch: 'A2',
       },
       {
         stateCode: '',

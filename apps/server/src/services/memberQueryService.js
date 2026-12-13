@@ -7,7 +7,7 @@ function escapeSearchTerm(value) {
   return value.replace(/[\\%_]/g, '\\$&').replace(/"/g, '\\"');
 }
 
-export async function getGroupMembers({ groupId, page = 1, limit = 20, status, search }) {
+export async function getGroupMembers({ groupId, page = 1, limit = 20, status, search, batch }) {
   const start = (page - 1) * limit;
   const end = start + limit - 1;
 
@@ -25,7 +25,8 @@ export async function getGroupMembers({ groupId, page = 1, limit = 20, status, s
                 id,
                 state_code,
                 full_name,
-                phone_number
+                phone_number,
+                batch
             )
         `,
       { count: 'exact' }
@@ -40,6 +41,12 @@ export async function getGroupMembers({ groupId, page = 1, limit = 20, status, s
     query = query.is('cleared_at', null);
   } else if (status) {
     query = query.eq('status', status);
+  }
+
+  if (batch === 'unassigned') {
+    query = query.is('members.batch', null);
+  } else if (batch) {
+    query = query.eq('members.batch', batch);
   }
 
   if (search) {
@@ -117,6 +124,7 @@ export async function getGroupMemberDetails({ groupId, membershipId }) {
           call_up_number,
           full_name,
           phone_number,
+          batch,
           created_at,
           updated_at
         )
