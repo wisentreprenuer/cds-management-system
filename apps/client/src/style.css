@@ -128,6 +128,16 @@
     overflow-wrap: anywhere;
     padding-inline: 0.5rem;
   }
+
+  /* Buttons/links inside cells (e.g. View) stay on one line at a smaller
+     size instead of wrapping or being clipped in narrow columns. */
+  .table-wrapper td a,
+  .table-wrapper td button {
+    white-space: nowrap;
+    overflow-wrap: normal;
+    font-size: 11px;
+    padding-inline: 0.5rem;
+  }
 }
 
 /* Dark mode theme overrides for authenticated app */
