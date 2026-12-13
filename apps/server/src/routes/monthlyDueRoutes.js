@@ -12,7 +12,7 @@ const router = Router();
 router.get(
   '/groups/:groupId/monthly-dues/config',
   authenticateUser,
-  authorizeGroupRole('admin', 'president', 'vice_president', 'secretary', 'treasurer', 'payment_recorder', 'viewer'),
+  authorizeGroupRole('admin', 'president', 'vice_president', 'secretary', 'treasurer', 'payment_recorder', 'viewer', 'pro'),
   getMonthlyDueConfigController
 );
 

@@ -223,8 +223,6 @@ export async function renderMemberDetailView(container, group, membershipId) {
                     <tr>
                       ${canRecord && unpaidObligations.length > 0 ? '<th scope="col" class="ob-select-col hidden w-10 px-4 py-3">Select</th>' : ''}
                       <th scope="col" class="px-4 py-3">Due</th>
-                      <th scope="col" class="px-4 py-3">Period</th>
-                      <th scope="col" class="px-4 py-3">Due</th>
                       <th scope="col" class="px-4 py-3">Status</th>
                     </tr>
                   </thead>
@@ -252,9 +250,11 @@ export async function renderMemberDetailView(container, group, membershipId) {
                               </td>`
                             : ''
                         }
-                        <td class="px-4 py-3 font-medium text-slate-900">${escapeHtml(o.dueName)}</td>
-                        <td class="px-4 py-3 text-slate-600">${escapeHtml(o.billingPeriod || formatDate(o.dueDate))}</td>
-                        <td class="px-4 py-3">${escapeHtml(formatNetDue(o.amountDue, o.amountWaived))}</td>
+                        <td class="px-4 py-3 whitespace-nowrap">
+                          <span class="font-medium text-slate-900">${escapeHtml(o.dueName)}</span><br>
+                          <span class="font-normal text-slate-400">${escapeHtml(o.billingPeriod || formatDate(o.dueDate))}</span><br>
+                          <span class="font-medium text-slate-500">${escapeHtml(formatNetDue(o.amountDue, o.amountWaived))} due</span>
+                        </td>
                         <td class="px-4 py-3">
                           <div class="flex flex-wrap items-center gap-1.5">
                             ${statusBadge(o.status)}
@@ -303,9 +303,7 @@ export async function renderMemberDetailView(container, group, membershipId) {
                   <thead class="bg-slate-50 font-semibold uppercase text-slate-600">
                     <tr>
                       <th scope="col" class="px-4 py-3">Amount Paid</th>
-                      <th scope="col" class="px-4 py-3">Method</th>
                       <th scope="col" class="px-4 py-3">Reference</th>
-                      <th scope="col" class="px-4 py-3">Date</th>
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-slate-100 bg-white">
@@ -313,10 +311,11 @@ export async function renderMemberDetailView(container, group, membershipId) {
                       .map(
                         (p) => `
                       <tr>
-                        <td class="px-4 py-3 font-semibold text-emerald-700">${escapeHtml(formatNaira(p.amountReceived))}</td>
-                        <td class="px-4 py-3 capitalize text-slate-600">${escapeHtml(String(p.paymentMethod || '').replace(/_/g, ' '))}</td>
+                        <td class="px-4 py-3 whitespace-nowrap">
+                          <span class="font-semibold text-emerald-700">${escapeHtml(formatNaira(p.amountReceived))}</span><br>
+                          <span class="font-normal capitalize text-slate-400">${p.paymentMethod ? `${escapeHtml(String(p.paymentMethod).replace(/_/g, ' '))} · ` : ''}${escapeHtml(formatDate(p.receivedAt))}</span>
+                        </td>
                         <td class="px-4 py-3 text-slate-500">${escapeHtml(p.reference || '—')}</td>
-                        <td class="px-4 py-3 text-slate-500">${escapeHtml(formatDate(p.receivedAt))}</td>
                       </tr>
                     `
                       )

@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   assertRoleCanExecuteIntent,
+  normalizeChatMessages,
   validateAndPreviewBulkMembers,
   validateAndPreviewBulkPayments,
 } from '../src/services/aiAssistService.js';
@@ -49,6 +50,36 @@ test('assertRoleCanExecuteIntent enforces role permissions per AI Assist intent'
     () => assertRoleCanExecuteIntent('secretary', 'record_payments'),
     (err) => err.statusCode === 403 && /not authorized to record payments/i.test(err.message)
   );
+});
+
+test('normalizeChatMessages sanitizes history for the chat model', () => {
+  assert.deepEqual(normalizeChatMessages(null), []);
+  assert.deepEqual(normalizeChatMessages('nope'), []);
+
+  const cleaned = normalizeChatMessages([
+    { role: 'assistant', content: 'leading assistant turn is dropped' },
+    { role: 'user', content: '  hello  ' },
+    { role: 'system', content: 'unsupported role is dropped' },
+    { role: 'assistant', content: '' },
+    { role: 'assistant', content: 'hi there' },
+    { role: 'user', content: 42 },
+    null,
+    { role: 'user', content: 'and also January' },
+  ]);
+
+  assert.deepEqual(cleaned, [
+    { role: 'user', content: 'hello' },
+    { role: 'assistant', content: 'hi there' },
+    { role: 'user', content: 'and also January' },
+  ]);
+
+  const longHistory = Array.from({ length: 30 }, (_, i) => ({
+    role: i % 2 === 0 ? 'user' : 'assistant',
+    content: `message ${i}`,
+  }));
+  const trimmed = normalizeChatMessages(longHistory);
+  assert.equal(trimmed.length, 20);
+  assert.equal(trimmed[0].content, 'message 10');
 });
 
 test('validateAndPreviewBulkMembers catches missing fields, bad dates, and intra-batch duplicates', async () => {

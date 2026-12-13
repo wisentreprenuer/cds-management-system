@@ -23,14 +23,14 @@ router.post(
 router.get(
   '/groups/:groupId/dues',
   authenticateUser,
-  authorizeGroupRole('admin', 'president', 'vice_president', 'secretary', 'treasurer', 'payment_recorder', 'viewer'),
+  authorizeGroupRole('admin', 'president', 'vice_president', 'secretary', 'treasurer', 'payment_recorder', 'viewer', 'pro'),
   getCustomDuesController
 );
 
 router.get(
   '/groups/:groupId/dues/:dueId',
   authenticateUser,
-  authorizeGroupRole('admin', 'president', 'vice_president', 'secretary', 'treasurer', 'payment_recorder', 'viewer'),
+  authorizeGroupRole('admin', 'president', 'vice_president', 'secretary', 'treasurer', 'payment_recorder', 'viewer', 'pro'),
   getCustomDueDetailsController
 );
 

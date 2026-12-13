@@ -64,7 +64,6 @@ export async function renderReportsView(container, group) {
               <thead class="bg-slate-50 text-xs font-semibold uppercase text-slate-600">
                 <tr>
                   <th scope="col" class="px-4 py-3">Month</th>
-                  <th scope="col" class="px-4 py-3">Paid</th>
                   <th scope="col" class="px-4 py-3">Collected</th>
                   <th scope="col" class="px-4 py-3">Outstanding</th>
                 </tr>
@@ -72,13 +71,15 @@ export async function renderReportsView(container, group) {
               <tbody class="divide-y divide-slate-100 bg-white">
                 ${
                   monthlyPerformance.length === 0
-                    ? '<tr><td colspan="4" class="px-4 py-4 text-center text-slate-500">No monthly dues recorded.</td></tr>'
+                    ? '<tr><td colspan="3" class="px-4 py-4 text-center text-slate-500">No monthly dues recorded.</td></tr>'
                     : monthlyPerformance
                         .map(
                           (m) => `
                     <tr>
-                      <td class="px-4 py-3 font-medium text-slate-900">${escapeHtml(formatMonthLabel(m.billingPeriod))}</td>
-                      <td class="px-4 py-3">${m.paidMembers}${m.waivedMembers > 0 ? ` <span class="text-xs text-slate-500">(${m.waivedMembers} waived)</span>` : ''}</td>
+                      <td class="px-4 py-3 whitespace-nowrap">
+                        <span class="font-medium text-slate-900">${escapeHtml(formatMonthLabel(m.billingPeriod))}</span><br>
+                        <span class="text-xs font-normal text-slate-400">${m.paidMembers} paid${m.waivedMembers > 0 ? ` · ${m.waivedMembers} waived` : ''}</span>
+                      </td>
                       <td class="px-4 py-3 text-emerald-700">${escapeHtml(formatNaira(m.totalAmountCollected))}</td>
                       <td class="px-4 py-3 font-semibold ${Number(m.totalOutstanding) > 0 ? 'text-rose-700' : 'text-emerald-700'}">${escapeHtml(formatNaira(m.totalOutstanding))}</td>
                     </tr>

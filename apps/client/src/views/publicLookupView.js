@@ -238,24 +238,26 @@ export function renderPublicLookupView(container, { embedded = false } = {}) {
                 <thead class="bg-slate-50 text-xs font-semibold uppercase text-slate-600">
                   <tr>
                     <th scope="col" class="px-4 py-3">Due</th>
-                    <th scope="col" class="px-4 py-3">Period</th>
                     <th scope="col" class="px-4 py-3">Paid</th>
-                    <th scope="col" class="px-4 py-3">Outstanding</th>
                     <th scope="col" class="px-4 py-3">Status</th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100 bg-white">
                   ${
                     dues.length === 0
-                      ? '<tr><td colspan="5" class="px-4 py-6 text-center text-slate-500">No dues obligations found.</td></tr>'
+                      ? '<tr><td colspan="3" class="px-4 py-6 text-center text-slate-500">No dues obligations found.</td></tr>'
                       : dues
                           .map(
                             (due) => `
                       <tr>
-                        <td class="px-4 py-3 font-medium text-slate-900">${escapeHtml(due.dueName)}</td>
-                        <td class="px-4 py-3 text-slate-600">${due.billingPeriod ? escapeHtml(formatMonthLabel(due.billingPeriod)) : escapeHtml(formatDate(due.dueDate))}</td>
-                        <td class="px-4 py-3 text-emerald-700">${escapeHtml(formatNaira(due.amountPaid))}</td>
-                        <td class="px-4 py-3 font-semibold text-slate-900">${escapeHtml(formatNaira(due.outstandingBalance))}</td>
+                        <td class="px-4 py-3 whitespace-nowrap">
+                          <span class="font-medium text-slate-900">${escapeHtml(due.dueName)}</span><br>
+                          <span class="text-xs font-normal text-slate-400">${due.billingPeriod ? escapeHtml(formatMonthLabel(due.billingPeriod)) : escapeHtml(formatDate(due.dueDate))}</span>
+                        </td>
+                        <td class="px-4 py-3 whitespace-nowrap">
+                          <span class="text-emerald-700">${escapeHtml(formatNaira(due.amountPaid))}</span><br>
+                          <span class="text-xs font-normal ${Number(due.outstandingBalance) > 0 ? 'text-rose-600' : 'text-slate-400'}">${escapeHtml(formatNaira(due.outstandingBalance))} outstanding</span>
+                        </td>
                         <td class="px-4 py-3">${statusBadge(due.status)}</td>
                       </tr>
                     `

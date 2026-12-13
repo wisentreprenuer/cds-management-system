@@ -7,7 +7,6 @@ import {
   statusBadge,
 } from '../utils/format.js';
 import { renderEmpty, renderError, renderLoading, showToast } from '../components/ui.js';
-import { CLICKABLE_ROW_CLASS, attachRowNavigation } from '../utils/rowNav.js';
 
 export async function renderPaymentsView(container, group) {
   const canRecord = ['treasurer', 'payment_recorder'].includes(group.role);
@@ -603,22 +602,20 @@ export async function renderPaymentsView(container, group) {
                 <tr>
                   <th scope="col" class="px-4 py-3">Member</th>
                   <th scope="col" class="px-4 py-3">Amount Paid</th>
-                  <th scope="col" class="px-4 py-3">Date</th>
+                  <th scope="col" class="px-4 py-3">Action</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-100 bg-white">
                 ${payments
                   .map(
                     (p) => `
-                  <tr
-                    tabindex="0"
-                    data-href="#/payments/${escapeHtml(p.id)}"
-                    aria-label="View payment from ${escapeHtml(p.stateCode)}"
-                    class="${CLICKABLE_ROW_CLASS}"
-                  >
+                  <tr>
                     <td class="px-4 py-3"><span class="font-semibold text-slate-900">${escapeHtml(p.stateCode)}</span><br><span class="text-xs text-slate-500">${escapeHtml(p.fullName)}</span></td>
-                    <td class="px-4 py-3 font-semibold text-emerald-700">${escapeHtml(formatNaira(p.amountReceived))}</td>
-                    <td class="px-4 py-3 text-slate-500">${escapeHtml(formatDate(p.receivedAt))}</td>
+                    <td class="px-4 py-3 whitespace-nowrap">
+                      <span class="font-semibold text-emerald-700">${escapeHtml(formatNaira(p.amountReceived))}</span><br>
+                      <span class="text-xs font-normal text-slate-400">${escapeHtml(formatDate(p.receivedAt))}</span>
+                    </td>
+                    <td class="px-4 py-3 whitespace-nowrap"><a href="#/payments/${escapeHtml(p.id)}" aria-label="View payment from ${escapeHtml(p.stateCode)}" class="inline-block rounded-lg border border-slate-300 bg-white px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50">View</a></td>
                   </tr>
                 `
                   )
@@ -635,8 +632,6 @@ export async function renderPaymentsView(container, group) {
           </div>
         </div>
       `;
-
-      attachRowNavigation(historyContainer);
 
       const prevBtn = historyContainer.querySelector('#pay-prev-btn');
       const nextBtn = historyContainer.querySelector('#pay-next-btn');

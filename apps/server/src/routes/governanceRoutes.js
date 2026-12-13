@@ -28,7 +28,8 @@ router.get(
     'secretary',
     'treasurer',
     'payment_recorder',
-    'viewer'
+    'viewer',
+    'pro'
   ),
   getLeadershipController
 );
@@ -71,7 +72,8 @@ router.get(
     'secretary',
     'treasurer',
     'payment_recorder',
-    'viewer'
+    'viewer',
+    'pro'
   ),
   getGroupAdminsController
 );
@@ -107,7 +109,7 @@ router.post(
 router.get(
   '/groups/:groupId/audit-logs',
   authenticateUser,
-  authorizeGroupRole('admin', 'president', 'vice_president', 'secretary', 'treasurer', 'viewer'),
+  authorizeGroupRole('admin', 'president', 'vice_president', 'secretary', 'treasurer', 'viewer', 'pro'),
   getGroupAuditLogsController
 );
 

@@ -103,7 +103,7 @@ Rules for "update_dues_status":
 - Return ONLY raw JSON with no markdown fences or commentary.`;
 }
 
-async function parseWithGeminiPrompt(promptText) {
+async function callGeminiRaw({ contents, systemText, tools = null, jsonMode = false }) {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     const err = new Error('GEMINI_API_KEY is not configured on the server.');
@@ -114,18 +114,20 @@ async function parseWithGeminiPrompt(promptText) {
   const model = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
-  const payload = JSON.stringify({
-    contents: [
-      {
-        role: 'user',
-        parts: [{ text: promptText }],
-      },
-    ],
+  const requestBody = {
+    contents,
     generationConfig: {
       temperature: 0.1,
-      responseMimeType: 'application/json',
+      ...(jsonMode ? { responseMimeType: 'application/json' } : {}),
     },
-  });
+  };
+  if (systemText) {
+    requestBody.systemInstruction = { parts: [{ text: systemText }] };
+  }
+  if (tools) {
+    requestBody.tools = [{ functionDeclarations: tools }];
+  }
+  const payload = JSON.stringify(requestBody);
 
   let response = await fetch(url, {
     method: 'POST',
@@ -149,7 +151,11 @@ async function parseWithGeminiPrompt(promptText) {
     throw err;
   }
 
-  const data = await response.json();
+  return response.json();
+}
+
+async function callGeminiJson({ contents, systemText }) {
+  const data = await callGeminiRaw({ contents, systemText, jsonMode: true });
   const content = data?.candidates?.[0]?.content?.parts?.[0]?.text;
   if (!content) {
     const err = new Error('Gemini provider returned an empty response.');
@@ -158,6 +164,12 @@ async function parseWithGeminiPrompt(promptText) {
   }
 
   return extractJsonFromText(content);
+}
+
+async function parseWithGeminiPrompt(promptText) {
+  return callGeminiJson({
+    contents: [{ role: 'user', parts: [{ text: promptText }] }],
+  });
 }
 
 async function parseWithGemini(text) {
@@ -306,5 +318,130 @@ export async function parseAiAssistText(text) {
     provider: 'gemini',
     intent: parsed.intent,
     entries: parsed.entries,
+  };
+}
+
+function buildAiChatSystemPrompt(groupContext = {}) {
+  const today = new Date().toISOString().slice(0, 10);
+  const year = today.slice(0, 4);
+  return `You are the conversational AI assistant inside an NYSC CDS Dues Management System.
+You are chatting with a group administrator. Classify the administrator's LATEST message into ONE intent and return ONLY valid JSON:
+{
+  "intent": "chat" | "clarify" | "register_members" | "record_payments" | "update_dues_status",
+  "reply": "message text prop for chat/clarify, otherwise null",
+  "entries": [ ...task entries for task intents, otherwise [] ]
+}
+
+Use the conversation history to resolve follow-ups ("also register Feb for him", "same for AB/..", corrections). When a follow-up clearly continues an earlier task, emit the complete task entries for the latest instruction.
+
+Intents:
+1. "chat": greetings, general questions, questions about how to use the system, or questions about this CDS group's data. Write a helpful reply in "reply" (plain text, concise, friendly). entries: [].
+2. "clarify": the user wants a task but essential details are missing (e.g. a payment with no state code or month, registration with no phone number). Ask ONE focused clarifying question in "reply". entries: [].
+3. "register_members", "record_payments", "update_dues_status": task intents with entries exactly as specified below. reply: null.
+
+Current date: ${today} (current year: ${year}).
+
+GROUP SNAPSHOT (live data for answering data questions in "chat" replies):
+${JSON.stringify(groupContext)}
+Rules for data questions: answer ONLY from this snapshot. The snapshot includes currentLeadership (active leadership positions with holder name/state code) and activeAdminRoles (active system roles with holder name/state code) — use them to answer "who is the current President/Treasurer/..." questions, naming the holder. Never invent member names, state codes, or amounts. If the snapshot does not contain the answer (e.g. an individual member's balance), say you don't have that detail here and point the user to the relevant page (Members, Payments, Monthly Dues, Custom Dues, Reports, or Dashboard). Amounts are in Nigerian Naira.
+
+Task entry schemas and rules:
+
+"register_members" entries items:
+{ "stateCode": "UPPERCASE_STATE_CODE", "callUpNumber": "UPPERCASE_CALL_UP_NUMBER", "fullName": "Full Name", "phoneNumber": "08012345678", "joinedOn": "YYYY-MM-DD", "serviceEndDate": "YYYY-MM-DD" }
+- Normalize stateCode and callUpNumber to uppercase without surrounding spaces.
+- Do not invent missing stateCode, callUpNumber, fullName, or phoneNumber; set missing ones to null.
+- Convert dates to "YYYY-MM-DD". If a group-wide joinedOn or serviceEndDate is given (e.g. "all joined today" or "passing out 2027-04-26"), apply it to every member unless overridden. If joinedOn is omitted and "today" is implied, use "${today}"; otherwise null.
+
+"record_payments" entries items:
+{ "stateCode": "UPPERCASE_STATE_CODE", "months": ["YYYY-MM"], "customDueNames": ["Optional Custom Due Name"], "payAllOutstanding": false, "amount": null, "paymentMethod": null, "notes": null }
+- Normalize stateCode to uppercase without spaces.
+- Convert month names (e.g. "January 2026", "Jan, Feb and March") into "YYYY-MM" strings. If no year is mentioned, assume ${year}.
+- If a custom due name is mentioned instead of or alongside months, put it in "customDueNames".
+- If the prompt says a member (or multiple members) has paid all outstanding obligations, cleared all dues, or paid everything owed without listing specific months or custom due names, set "payAllOutstanding": true, "months": [], and "customDueNames": []. Otherwise set "payAllOutstanding": false.
+- If the prompt specifies multiple separate payments for the same member (for example different payment methods or separate lines), emit separate entries in "entries" for each payment.
+- If an explicit naira amount is mentioned for that entry, set "amount" to a number; otherwise null.
+- If paymentMethod is mentioned for an entry, normalize to "bank_transfer", "cash", or "pos"; otherwise null.
+
+"update_dues_status" entries items:
+{ "stateCode": "UPPERCASE_STATE_CODE", "targetStatus": "waived", "months": ["YYYY-MM"], "customDueNames": ["Optional Custom Due Name"], "applyToAll": false }
+- "targetStatus" must be one of "waived", "unpaid", or "paid".
+- Normalize stateCode to uppercase without spaces.
+- Convert month names into "YYYY-MM" strings (assume ${year} if no year is mentioned).
+- If the prompt says to waive/mark all monthly dues or all dues/obligations without naming specific months or custom dues, set "applyToAll": true, "months": [], and "customDueNames": [].
+
+Return ONLY raw JSON with no markdown fences or commentary.`;
+}
+
+// Multi-turn chat: sends the conversation history (user/assistant messages)
+// to Gemini and classifies the latest user message. For task intents the
+// caller executes `entries`; for chat/clarify it sends `reply` back verbatim.
+export async function chatWithAiAssist(messages, groupContext = {}) {
+  const contents = (messages || []).map((m) => ({
+    role: m.role === 'assistant' ? 'model' : 'user',
+    parts: [{ text: m.content }],
+  }));
+
+  const parsed = await callGeminiJson({
+    contents,
+    systemText: buildAiChatSystemPrompt(groupContext),
+  });
+
+  const validIntents = [
+    'chat',
+    'clarify',
+    'register_members',
+    'record_payments',
+    'update_dues_status',
+  ];
+  if (!parsed || !validIntents.includes(parsed.intent)) {
+    const err = new Error('AI could not determine a valid response. Please rephrase and try again.');
+    err.statusCode = 502;
+    throw err;
+  }
+
+  return {
+    provider: 'gemini',
+    intent: parsed.intent,
+    reply: typeof parsed.reply === 'string' ? parsed.reply : null,
+    entries: Array.isArray(parsed.entries) ? parsed.entries : [],
+  };
+}
+
+export function buildAiChatAnswerSystemPrompt(groupContext = {}) {
+  const today = new Date().toISOString().slice(0, 10);
+  return `You are the conversational AI assistant inside an NYSC CDS Dues Management System, chatting with a group administrator.
+Answer the administrator's question in plain text (not JSON). Be concise, friendly, and specific.
+
+You have tools to look up live data for THIS CDS group only (members, payments, monthly dues, custom dues, clearance, individual financial summaries). Use a tool whenever the answer depends on specific records — do not guess names, amounts, dates, or counts. You may call tools multiple times across turns to gather everything needed, then answer in one final text reply.
+
+GROUP SNAPSHOT (aggregates and current leadership, current as of ${today}):
+${JSON.stringify(groupContext)}
+The snapshot covers group totals and current leadership/admin roles. For anything more specific (individual members, their dues/payments, lists filtered any way), use the tools.
+
+Rules:
+- Amounts from tools/snapshot are decimal Nigerian Naira values (e.g. "4500.00"). Format them readably (e.g. ₦4,500) when presenting.
+- If a tool returns an error or no results, say so plainly and offer the closest alternative you found.
+- Never invent data. If you truly cannot find the answer with the tools and snapshot, say what you could not check and point the user to the relevant page (Members, Payments, Monthly Dues, Custom Dues, Reports, or Dashboard).
+- You cannot perform actions (registrations, payments, waivers) in this answering step, access other CDS groups, or see login emails/passwords — if asked, say so briefly.
+- Today's date is ${today}.`;
+}
+
+// One turn of the tool-calling chat loop. Returns the raw model parts (so the
+// caller can append them back verbatim), the concatenated text (if any), and
+// any function calls the model wants executed.
+export async function callGeminiChatTurn({ contents, systemText, tools }) {
+  const data = await callGeminiRaw({ contents, systemText, tools });
+  const parts = data?.candidates?.[0]?.content?.parts || [];
+
+  return {
+    parts,
+    text: parts.map((p) => p.text || '').join(''),
+    functionCalls: parts
+      .filter((p) => p.functionCall)
+      .map((p) => ({
+        name: p.functionCall.name,
+        args: p.functionCall.args || {},
+      })),
   };
 }

@@ -233,6 +233,8 @@ export const api = {
   // AI Assist
   aiAssistRun: (groupId, body) =>
     apiRequest(`/api/groups/${groupId}/ai-assist/run`, { method: 'POST', body }),
+  aiAssistChat: (groupId, body) =>
+    apiRequest(`/api/groups/${groupId}/ai-assist/chat`, { method: 'POST', body }),
   aiAssistReverse: (groupId, body) =>
     apiRequest(`/api/groups/${groupId}/ai-assist/reverse`, { method: 'POST', body }),
   aiParseBulkPayments: (groupId, body) =>

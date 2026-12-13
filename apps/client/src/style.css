@@ -97,6 +97,28 @@
   max-inline-size: 100%;
 }
 
+/* Mobile: tables must fit the viewport width — no horizontal scrolling.
+   Fixed layout shares the available width between columns, text wraps
+   (including long unbreakable tokens like state codes/emails), and cell
+   padding tightens so all columns stay readable without scrolling left. */
+@media (max-width: 767px) {
+  .table-wrapper {
+    overflow-x: hidden;
+  }
+
+  .table-wrapper table {
+    table-layout: fixed;
+    width: 100%;
+  }
+
+  .table-wrapper th,
+  .table-wrapper td {
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+    padding-inline: 0.5rem;
+  }
+}
+
 /* Dark mode theme overrides for authenticated app */
 html.dark {
   color-scheme: dark;

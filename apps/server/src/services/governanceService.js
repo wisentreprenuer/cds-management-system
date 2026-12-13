@@ -4,6 +4,48 @@ import { buildPasswordSetupUrl } from '../utils/authLinks.js';
 import { sendEmail } from './emailService.js';
 import { buildInviteEmail, buildPasswordResetEmail } from './emailTemplates.js';
 
+// Singular offices: at most one active holder per CDS group. "viewer" is
+// deliberately exempt (multiple members may hold read-only access, e.g.
+// several former holders after transfers). A taken singular role cannot be
+// assigned to someone else — it can only change hands via transfer.
+const SINGULAR_ROLES = [
+  'admin',
+  'president',
+  'vice_president',
+  'secretary',
+  'treasurer',
+  'payment_recorder',
+  'pro',
+];
+
+async function assertRoleAvailableInGroup({ groupId, role, membershipId }) {
+  if (!role || !SINGULAR_ROLES.includes(role)) return;
+
+  const { data, error } = await supabase
+    .from('cds_group_admins')
+    .select('id, membership_id, memberships!inner(members!inner(state_code, full_name))')
+    .eq('role', role)
+    .eq('memberships.cds_group_id', groupId)
+    .is('revoked_at', null)
+    .neq('membership_id', membershipId)
+    .limit(1);
+
+  if (error) throw error;
+
+  const holder = data?.[0];
+  if (holder) {
+    const holderName = holder.memberships?.members?.full_name;
+    const holderCode = holder.memberships?.members?.state_code;
+    const err = new Error(
+      `The "${role}" role is already held by ${holderName || 'another member'}${
+        holderCode ? ` (${holderCode})` : ''
+      } in this group. It cannot be assigned to someone else — transfer it from the current holder instead.`
+    );
+    err.statusCode = 409;
+    throw err;
+  }
+}
+
 async function waiveExemptMonthlyObligations({ groupId, membershipId, startsOn, endsOn }) {
   const startMonth = `${startsOn.slice(0, 7)}-01`;
   const endMonth = endsOn ? `${endsOn.slice(0, 7)}-01` : null;
@@ -224,6 +266,8 @@ export async function assignLeadershipPosition({
   }
 
   if (role) {
+    await assertRoleAvailableInGroup({ groupId, role, membershipId });
+
     const { data: activeRole, error: activeRoleError } = await supabase
       .from('cds_group_admins')
       .select('id, role')
@@ -1184,6 +1228,12 @@ export async function grantGroupAdminRole({
     throw err;
   }
 
+  // Non-transfer grants cannot take a singular role another member holds;
+  // transfers skip this because the outgoing holder is revoked right after.
+  if (!isTransfer) {
+    await assertRoleAvailableInGroup({ groupId, role, membershipId });
+  }
+
   const { data: existingProfile, error: profileError } = await supabase
     .from('profiles')
     .select('id')
@@ -1404,8 +1454,8 @@ export async function revokeGroupAdminRole({
       throw err;
     }
 
-    if (actorRole === 'president' && !['viewer', 'payment_recorder'].includes(target.role)) {
-      const err = new Error('A President can only revoke "viewer" and "payment_recorder" roles.');
+    if (actorRole === 'president' && !['viewer', 'payment_recorder', 'pro'].includes(target.role)) {
+      const err = new Error('A President can only revoke "viewer", "payment_recorder", and "pro" roles.');
       err.statusCode = 403;
       throw err;
     }

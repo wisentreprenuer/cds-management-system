@@ -1,7 +1,6 @@
 import { api } from '../api/client.js';
 import { escapeHtml, formatDate, formatNaira, formatNetDue, statusBadge } from '../utils/format.js';
 import { renderEmpty, renderError, renderLoading, showToast } from '../components/ui.js';
-import { CLICKABLE_ROW_CLASS, attachRowNavigation } from '../utils/rowNav.js';
 
 export async function renderCustomDuesView(container, group) {
   const canCreate = ['admin', 'president', 'vice_president'].includes(group.role);
@@ -184,9 +183,7 @@ export async function renderCustomDuesView(container, group) {
                 <tr>
                   <th scope="col" class="px-4 py-3">Member</th>
                   <th scope="col" class="px-4 py-3">Amount Due</th>
-                  <th scope="col" class="px-4 py-3">Paid</th>
                   <th scope="col" class="px-4 py-3">Outstanding</th>
-                  <th scope="col" class="px-4 py-3">Status</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-100 bg-white">
@@ -194,11 +191,16 @@ export async function renderCustomDuesView(container, group) {
                   .map(
                     (o) => `
                   <tr>
-                    <td class="px-4 py-3 whitespace-nowrap"><span class="font-semibold text-slate-900">${escapeHtml(o.stateCode)}</span><br><span class="text-xs text-slate-500">${escapeHtml(o.fullName || '—')}</span></td>
-                    <td class="px-4 py-3">${escapeHtml(formatNetDue(o.amountDue, o.amountWaived))}</td>
-                    <td class="px-4 py-3 text-emerald-700">${escapeHtml(formatNaira(o.amountPaid))}</td>
-                    <td class="px-4 py-3 font-semibold">${escapeHtml(formatNaira(o.outstandingBalance))}</td>
-                    <td class="px-4 py-3">${statusBadge(o.status)}</td>
+                    <td class="px-4 py-3 whitespace-nowrap">
+                      <span class="font-semibold text-slate-900">${escapeHtml(o.stateCode)}</span><br>
+                      <span class="text-xs text-slate-500">${escapeHtml(o.fullName || '—')}</span><br>
+                      <span class="mt-1 inline-block">${statusBadge(o.status)}</span>
+                    </td>
+                    <td class="px-4 py-3 whitespace-nowrap">
+                      ${escapeHtml(formatNetDue(o.amountDue, o.amountWaived))}<br>
+                      <span class="text-xs font-normal text-emerald-600">${escapeHtml(formatNaira(o.amountPaid))} paid</span>
+                    </td>
+                    <td class="px-4 py-3 font-semibold whitespace-nowrap ${Number(o.outstandingBalance) > 0 ? 'text-rose-700' : 'text-slate-900'}">${escapeHtml(formatNaira(o.outstandingBalance))}</td>
                   </tr>
                 `
                   )
@@ -234,32 +236,25 @@ export async function renderCustomDuesView(container, group) {
             <table class="min-w-full divide-y divide-slate-200 text-left text-sm">
               <thead class="bg-slate-50 text-xs font-semibold uppercase text-slate-600">
                 <tr>
-                  <th scope="col" class="px-4 py-3">Due Name</th>
-                  <th scope="col" class="px-4 py-3">Amount</th>
-                  <th scope="col" class="px-4 py-3">Members</th>
-                  <th scope="col" class="px-4 py-3">Total Due</th>
+                  <th scope="col" class="px-4 py-3">Due</th>
                   <th scope="col" class="px-4 py-3">Collected</th>
-                  <th scope="col" class="px-4 py-3">Outstanding</th>
-                  <th scope="col" class="px-4 py-3">Due Date</th>
+                  <th scope="col" class="px-4 py-3">Action</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-100 bg-white">
                 ${dues
                   .map(
                     (d) => `
-                  <tr
-                    tabindex="0"
-                    data-row-id="${escapeHtml(d.dueId)}"
-                    aria-label="View members for ${escapeHtml(d.dueName)}"
-                    class="${CLICKABLE_ROW_CLASS}"
-                  >
-                    <td class="px-4 py-3 font-semibold text-slate-900">${escapeHtml(d.dueName)}</td>
-                    <td class="px-4 py-3">${escapeHtml(formatNaira(d.configuredAmount))}</td>
-                    <td class="px-4 py-3">${d.assignedMembers}</td>
-                    <td class="px-4 py-3">${escapeHtml(formatNaira(d.totalAmountDue))}</td>
-                    <td class="px-4 py-3 text-emerald-700">${escapeHtml(formatNaira(d.totalAmountPaid))}</td>
-                    <td class="px-4 py-3 font-semibold text-slate-900">${escapeHtml(formatNaira(d.totalOutstanding))}</td>
-                    <td class="px-4 py-3 text-slate-500">${escapeHtml(formatDate(d.dueDate))}</td>
+                  <tr>
+                    <td class="px-4 py-3 whitespace-nowrap">
+                      <span class="font-semibold text-slate-900">${escapeHtml(d.dueName)}</span><br>
+                      <span class="text-xs font-normal text-slate-400">${escapeHtml(formatNaira(d.configuredAmount))} · ${d.assignedMembers} member(s) · Due ${escapeHtml(formatDate(d.dueDate))}</span>
+                    </td>
+                    <td class="px-4 py-3 whitespace-nowrap">
+                      <span class="font-semibold text-emerald-700">${escapeHtml(formatNaira(d.totalAmountPaid))}</span><br>
+                      <span class="text-xs font-normal text-slate-400">of ${escapeHtml(formatNaira(d.totalAmountDue))} · </span><span class="text-xs font-medium ${Number(d.totalOutstanding) > 0 ? 'text-rose-600' : 'text-slate-400'}">${escapeHtml(formatNaira(d.totalOutstanding))} outstanding</span>
+                    </td>
+                    <td class="px-4 py-3 whitespace-nowrap"><button type="button" data-view-due-id="${escapeHtml(d.dueId)}" aria-label="View members for ${escapeHtml(d.dueName)}" class="view-due-btn rounded-lg border border-slate-300 bg-white px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50">View</button></td>
                   </tr>
                 `
                   )
@@ -270,8 +265,10 @@ export async function renderCustomDuesView(container, group) {
         </div>
       `;
 
-      attachRowNavigation(listContainer, (row) => {
-        loadDueDetails(row.dataset.rowId);
+      listContainer.querySelectorAll('.view-due-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          loadDueDetails(btn.dataset.viewDueId);
+        });
       });
     } catch (error) {
       listContainer.innerHTML = renderError(error.message);

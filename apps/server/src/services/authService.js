@@ -18,6 +18,7 @@ const ROLE_PRIORITY = [
   'secretary',
   'treasurer',
   'payment_recorder',
+  'pro',
   'viewer',
 ];
 

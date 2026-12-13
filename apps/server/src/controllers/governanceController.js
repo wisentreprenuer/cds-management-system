@@ -20,6 +20,7 @@ const ALLOWED_ROLES = [
   'secretary',
   'treasurer',
   'payment_recorder',
+  'pro',
   'viewer',
 ];
 

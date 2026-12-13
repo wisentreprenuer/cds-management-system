@@ -6,7 +6,15 @@ import {
   getClearanceMembers,
 } from '../services/memberQueryService.js';
 
-const allowedStatuses = ['active', 'inactive', 'completed', 'withdrawn', 'relocated', 'cleared'];
+const allowedStatuses = [
+  'active',
+  'inactive',
+  'completed',
+  'withdrawn',
+  'relocated',
+  'cleared',
+  'not_cleared',
+];
 
 export async function getGroupMembersController(req, res, next) {
   try {

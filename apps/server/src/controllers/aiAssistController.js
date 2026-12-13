@@ -2,6 +2,7 @@ import {
   parseBulkPayments,
   executeApprovedBulkPayments,
   runAiAssistTask,
+  runAiAssistChat,
   reverseAiAssistAction,
 } from '../services/aiAssistService.js';
 
@@ -106,6 +107,63 @@ export async function aiAssistRunController(req, res, next) {
     return res.status(200).json({
       status: 'success',
       message: `AI Assist finished: ${result.summary.executedCount} ${actionNoun} successful, ${result.summary.skippedCount} duplicate/skipped, ${result.summary.failedCount} failed.`,
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function aiAssistChatController(req, res, next) {
+  try {
+    const { groupId } = req.params;
+    const { messages, paymentMethod = 'bank_transfer' } = req.body || {};
+
+    if (!Array.isArray(messages) || messages.length === 0) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Provide a non-empty messages array.',
+      });
+    }
+
+    if (messages.length > 50) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Chat history is too long. Start a new chat.',
+      });
+    }
+
+    for (const message of messages) {
+      if (
+        !message ||
+        !['user', 'assistant'].includes(message.role) ||
+        typeof message.content !== 'string' ||
+        !message.content.trim()
+      ) {
+        return res.status(400).json({
+          status: 'error',
+          message: 'Each chat message needs a role (user/assistant) and non-empty content.',
+        });
+      }
+      if (message.content.length > 8000) {
+        return res.status(400).json({
+          status: 'error',
+          message: 'Each chat message must be 8000 characters or fewer.',
+        });
+      }
+    }
+
+    const result = await runAiAssistChat({
+      groupId,
+      role: req.groupAdmin?.role,
+      actorId: req.user.id,
+      messages,
+      paymentMethod,
+    });
+
+    return res.status(200).json({
+      status: 'success',
+      message: result.reply,
       data: result,
     });
   } catch (error) {

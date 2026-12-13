@@ -8,7 +8,6 @@ import {
   normalizeFullName,
 } from '../utils/format.js';
 import { renderEmpty, renderError, renderLoading, showToast } from '../components/ui.js';
-import { CLICKABLE_ROW_CLASS, attachRowNavigation } from '../utils/rowNav.js';
 
 export async function renderPlatformView(container) {
   container.innerHTML = `
@@ -190,25 +189,24 @@ export async function renderPlatformView(container) {
               <thead class="bg-slate-50 text-xs font-semibold uppercase text-slate-600">
                 <tr>
                   <th scope="col" class="px-4 py-3">Group Name</th>
-                  <th scope="col" class="px-4 py-3">State / LGA</th>
                   <th scope="col" class="px-4 py-3">Active Members</th>
-                  <th scope="col" class="px-4 py-3">Created</th>
+                  <th scope="col" class="px-4 py-3">Action</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-100 bg-white">
                 ${groups
                   .map(
                     (g) => `
-                  <tr
-                    tabindex="0"
-                    data-row-id="${escapeHtml(g.id)}"
-                    aria-label="Manage ${escapeHtml(g.name)}"
-                    class="${CLICKABLE_ROW_CLASS}"
-                  >
-                    <td class="px-4 py-3 font-semibold text-slate-900">${escapeHtml(g.name)}</td>
-                    <td class="px-4 py-3 text-slate-600">${escapeHtml(g.stateName || '—')} / ${escapeHtml(g.lgaName || '—')}</td>
-                    <td class="px-4 py-3">${g.activeMembers}</td>
-                    <td class="px-4 py-3 text-slate-500">${escapeHtml(formatDate(g.createdAt))}</td>
+                  <tr>
+                    <td class="px-4 py-3 whitespace-nowrap">
+                      <span class="font-semibold text-slate-900">${escapeHtml(g.name)}</span><br>
+                      <span class="text-xs font-normal text-slate-400">${escapeHtml(g.stateName || '—')} / ${escapeHtml(g.lgaName || '—')}</span>
+                    </td>
+                    <td class="px-4 py-3 whitespace-nowrap">
+                      ${g.activeMembers}<br>
+                      <span class="text-xs font-normal text-slate-400">Created ${escapeHtml(formatDate(g.createdAt))}</span>
+                    </td>
+                    <td class="px-4 py-3 whitespace-nowrap"><button type="button" data-view-group-id="${escapeHtml(g.id)}" aria-label="Manage ${escapeHtml(g.name)}" class="view-group-btn rounded-lg border border-slate-300 bg-white px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50">View</button></td>
                   </tr>
                 `
                   )
@@ -219,9 +217,11 @@ export async function renderPlatformView(container) {
         </div>
       `;
 
-      attachRowNavigation(listBox, (row) => {
-        setSelectedGroupId(row.dataset.rowId);
-        window.location.hash = '#/dashboard';
+      listBox.querySelectorAll('.view-group-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          setSelectedGroupId(btn.dataset.viewGroupId);
+          window.location.hash = '#/dashboard';
+        });
       });
     } catch (error) {
       listBox.innerHTML = renderError(error.message);

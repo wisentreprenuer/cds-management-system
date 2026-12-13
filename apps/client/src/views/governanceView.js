@@ -11,8 +11,6 @@ const TRANSFER_CROSS_ICON =
 export async function renderGovernanceView(container, group) {
   const canManage = ['admin', 'president', 'vice_president'].includes(group.role);
   const isPlatformAdmin = Boolean(authState.profile?.isPlatformAdmin);
-  const isVicePresidentOnly = group.role === 'vice_president' && !isPlatformAdmin;
-  const canAssignPresident = isPlatformAdmin || group.role === 'admin';
   const myMembershipId = group.membershipId || null;
   const canTransferRow = (row) =>
     isPlatformAdmin || (Boolean(myMembershipId) && row.membershipId === myMembershipId);
@@ -20,7 +18,7 @@ export async function renderGovernanceView(container, group) {
   function canRevokeRole(targetRole) {
     if (isPlatformAdmin) return true;
     if (group.role === 'admin') return targetRole !== 'admin';
-    if (group.role === 'president') return ['viewer', 'payment_recorder'].includes(targetRole);
+    if (group.role === 'president') return ['viewer', 'payment_recorder', 'pro'].includes(targetRole);
     if (group.role === 'vice_president') return targetRole === 'viewer';
     return false;
   }
@@ -31,6 +29,7 @@ export async function renderGovernanceView(container, group) {
     'secretary',
     'treasurer',
     'viewer',
+    'pro',
   ].includes(group.role);
 
   container.innerHTML = `
@@ -64,20 +63,16 @@ export async function renderGovernanceView(container, group) {
                 <label for="lead-role" class="block text-xs font-medium text-slate-600">System Role</label>
                 <select id="lead-role" name="role" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
                   <option value="">None (position only)</option>
-                  ${canAssignPresident ? '<option value="president">president</option>' : ''}
-                  ${
-                    !isVicePresidentOnly
-                      ? `
-                    <option value="vice_president">vice_president</option>
-                    <option value="secretary">secretary</option>
-                    <option value="treasurer">treasurer</option>
-                    <option value="payment_recorder">payment_recorder</option>
-                  `
-                      : ''
-                  }
-                  ${isPlatformAdmin ? '<option value="admin">admin</option>' : ''}
+                  <option value="president">president</option>
+                  <option value="vice_president">vice_president</option>
+                  <option value="secretary">secretary</option>
+                  <option value="treasurer">treasurer</option>
+                  <option value="payment_recorder">payment_recorder</option>
+                  <option value="pro">pro</option>
+                  <option value="admin">admin</option>
                   <option value="viewer">viewer</option>
                 </select>
+                <p class="mt-1 text-[11px] text-slate-500">Singular roles already held by someone are marked “taken” — those can only be transferred from the current holder. Viewer is exempt.</p>
               </div>
               <div>
                 <label for="lead-start" class="block text-xs font-medium text-slate-600">Start Date *</label>
@@ -166,6 +161,24 @@ export async function renderGovernanceView(container, group) {
       activeMemberPositions = new Map(activeAssignments.map((a) => [a.membershipId, a.position]));
       activeMemberRoles = new Map(activeAdmins.map((a) => [a.membershipId, a.role]));
 
+      // Singular roles already held by someone cannot be assigned — only
+      // transferred from the current holder. Disable those options (viewer
+      // is exempt: multiple members may hold read-only access).
+      const leadRoleSelect = container.querySelector('#lead-role');
+      if (leadRoleSelect) {
+        const takenRoles = new Set(
+          activeAdmins.map((a) => a.role).filter((role) => role !== 'viewer')
+        );
+        leadRoleSelect.querySelectorAll('option[value]:not([value=""])').forEach((option) => {
+          const taken = takenRoles.has(option.value);
+          option.disabled = taken;
+          option.textContent = taken ? `${option.value} (taken)` : option.value;
+        });
+        if (leadRoleSelect.selectedOptions[0]?.disabled) {
+          leadRoleSelect.value = '';
+        }
+      }
+
       const adminsByMembership = new Map();
       for (const admin of activeAdmins) {
         if (!adminsByMembership.has(admin.membershipId)) {
@@ -223,7 +236,6 @@ export async function renderGovernanceView(container, group) {
                 <tr>
                   <th scope="col" class="px-4 py-3">Position &amp; Role</th>
                   <th scope="col" class="px-4 py-3">Member</th>
-                  <th scope="col" class="px-4 py-3">Since</th>
                   <th scope="col" class="px-4 py-3">Action</th>
                 </tr>
               </thead>
@@ -246,7 +258,7 @@ export async function renderGovernanceView(container, group) {
                             ? row.roles
                                 .map(
                                   (r) =>
-                                    `<span class="inline-flex items-center gap-1 rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-800">${escapeHtml(r.role)}${r.role === 'viewer' ? ' (read-only)' : ''}${
+                                    `<span class="inline-flex items-center gap-1 rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-800">${escapeHtml(r.role)}${['viewer', 'pro'].includes(r.role) ? ' (read-only)' : ''}${
                                       canManage && canRevokeRole(r.role)
                                         ? `<button type="button" data-admin-id="${escapeHtml(r.id)}" aria-label="Revoke ${escapeHtml(r.role)} role" title="Revoke role" class="revoke-admin-btn ml-0.5 text-rose-700 hover:text-rose-900">&times;</button>`
                                         : ''
@@ -256,9 +268,9 @@ export async function renderGovernanceView(container, group) {
                             : '<span class="text-xs text-slate-500">No system role</span>'
                         }
                       </div>
+                      <div class="mt-1 text-[11px] font-normal text-slate-400">Since ${escapeHtml(formatDate(row.startsOn))}</div>
                     </td>
                     <td class="px-4 py-3 whitespace-nowrap"><span class="font-semibold text-slate-900">${escapeHtml(row.stateCode)}</span><br><span class="text-xs text-slate-500">${escapeHtml(row.fullName || '—')}</span>${isPlatformAdmin && row.email ? `<br><span class="text-xs text-teal-700">${escapeHtml(row.email)}</span>` : ''}</td>
-                    <td class="px-4 py-3 text-slate-600">${escapeHtml(formatDate(row.startsOn))}</td>
                     <td class="px-4 py-3 whitespace-nowrap">
                       ${
                         showTransfer || showFixEmail
@@ -355,7 +367,6 @@ export async function renderGovernanceView(container, group) {
             <table class="min-w-full divide-y divide-slate-200 text-left text-xs">
               <thead class="bg-slate-50 font-semibold uppercase text-slate-600">
                 <tr>
-                  <th scope="col" class="px-4 py-3">Timestamp</th>
                   <th scope="col" class="px-4 py-3">Actor</th>
                   <th scope="col" class="px-4 py-3">Action</th>
                   <th scope="col" class="px-4 py-3">Entity</th>
@@ -366,8 +377,10 @@ export async function renderGovernanceView(container, group) {
                   .map(
                     (l) => `
                   <tr>
-                    <td class="px-4 py-2.5 text-slate-500">${escapeHtml(new Date(l.createdAt).toLocaleString())}</td>
-                    <td class="px-4 py-2.5 font-medium text-slate-900">${escapeHtml(l.actorName)}</td>
+                    <td class="px-4 py-2.5 whitespace-nowrap">
+                      <span class="font-medium text-slate-900">${escapeHtml(l.actorName)}</span><br>
+                      <span class="font-normal text-slate-400">${escapeHtml(new Date(l.createdAt).toLocaleString())}</span>
+                    </td>
                     <td class="px-4 py-2.5 font-mono text-slate-800">${escapeHtml(l.action)}</td>
                     <td class="px-4 py-2.5 text-slate-600">${escapeHtml(l.entityType)}</td>
                   </tr>

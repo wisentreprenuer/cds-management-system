@@ -315,10 +315,10 @@ function renderShell(route, group) {
 
   const userName = authState.profile?.fullName || authState.user?.email || 'Administrator';
   const userEmail = authState.user?.email || '';
-  const isReadOnly = group?.role === 'viewer';
+  const isReadOnly = ['viewer', 'pro'].includes(group?.role);
   const userRole = group?.role
     ? isReadOnly
-      ? 'viewer (read-only)'
+      ? `${group.role} (read-only)`
       : group.role.replace(/_/g, ' ')
     : authState.profile?.isPlatformAdmin
       ? 'Platform Admin'
@@ -586,10 +586,40 @@ function renderShell(route, group) {
     });
   }
 
-  const handleLogout = async () => {
+  const handleLogout = async (event) => {
+    const logoutBtn = event?.currentTarget;
+    if (logoutBtn?.disabled) return;
+
+    // Show the signing-out state immediately, before the async sign-out runs.
+    if (logoutBtn) {
+      logoutBtn.disabled = true;
+      logoutBtn.setAttribute('aria-busy', 'true');
+      logoutBtn.classList.add('cursor-wait', 'opacity-70');
+      logoutBtn.innerHTML = `
+        <span class="inline-flex items-center justify-center gap-2">
+          <svg class="h-3.5 w-3.5 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3" opacity="0.25" />
+            <path d="M22 12a10 10 0 0 0-10-10v3a7 7 0 0 1 7 7h3Z" fill="currentColor" />
+          </svg>
+          Signing out...
+        </span>
+      `;
+    }
+
     sessionStorage.removeItem(PWA_SESSION_KEY);
-    await signOut();
-    window.location.hash = '#/login';
+    try {
+      await signOut();
+      window.location.hash = '#/login';
+    } catch {
+      // Sign-out failed; restore the button so the user can retry.
+      if (logoutBtn) {
+        logoutBtn.disabled = false;
+        logoutBtn.removeAttribute('aria-busy');
+        logoutBtn.classList.remove('cursor-wait', 'opacity-70');
+        logoutBtn.textContent = 'Sign Out';
+      }
+      showToast('Could not sign out. Please try again.', 'error');
+    }
   };
   app.querySelector('#popover-logout-btn')?.addEventListener('click', handleLogout);
 

@@ -1,6 +1,6 @@
 import { api } from '../api/client.js';
 import { escapeHtml, formatNaira } from '../utils/format.js';
-import { renderError, showToast } from '../components/ui.js';
+import { showToast } from '../components/ui.js';
 
 export function renderAiAssistView(container, group) {
   const canRegister = ['admin', 'president', 'vice_president', 'secretary'].includes(
@@ -11,94 +11,343 @@ export function renderAiAssistView(container, group) {
   const capabilities = [];
   if (canRegister) capabilities.push('register multiple Corp Members');
   if (canRecord) capabilities.push('record single-member or multi-member payments');
+  if (canRecord) capabilities.push('waive or update dues status');
+
+  const EXAMPLES = {
+    question: 'How many members have not passed out in this group?',
+    members:
+      'Register these members (all joined 2026-04-01, passing out 2027-03-31):\n' +
+      '1. Adaobi Okafor | State Code: AB/26A/1101 | Call-up: NYSC/ABJ/2026/110011 | Phone: 08011112222\n' +
+      '2. Tunde Balogun | State Code: AB/26A/1102 | Call-up: NYSC/ABJ/2026/110022 | Phone: 08033334444',
+    payments:
+      'AB/26A/4223 paid January and February 2026 via bank transfer.\n' +
+      'AB/26A/0556 paid January 2026 via cash.',
+    waive: 'Waive April 2026 dues for AB/26A/4223',
+  };
+
+  const STORAGE_KEY = `cds_ai_chat_${group.groupId}`;
+  const MAX_STORED_MESSAGES = 100;
+
+  function loadMessages() {
+    try {
+      const raw = sessionStorage.getItem(STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter(
+        (m) =>
+          m &&
+          (m.role === 'user' || m.role === 'assistant') &&
+          typeof m.content === 'string' &&
+          m.content.trim()
+      );
+    } catch {
+      return [];
+    }
+  }
+
+  function persistMessages() {
+    try {
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(messages.slice(-MAX_STORED_MESSAGES)));
+    } catch {
+      // Storage unavailable/full — chat still works in-memory for this page.
+    }
+  }
+
+  let messages = loadMessages();
+  let isSending = false;
 
   container.innerHTML = `
-    <div class="space-y-6">
-      <div>
-        <h2 class="text-xl font-bold text-slate-900">AI Assist</h2>
-        <p class="text-sm text-slate-600">
-          Paste a prompt with all task details and AI Assist will parse, validate, and auto-execute valid actions.
-          Your role can ${escapeHtml(capabilities.join(' and ') || 'run permitted tasks')}.
-        </p>
+    <div class="space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-xl font-bold text-slate-900">AI Assist</h2>
+          <p class="text-sm text-slate-600">
+            Chat to register members, record payments, update dues, or ask about this group.
+            Your role can ${escapeHtml(capabilities.join(', ') || 'answer group questions')}.
+          </p>
+        </div>
+        <button
+          id="ai-clear-chat-btn"
+          type="button"
+          class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
+        >
+          New Chat
+        </button>
       </div>
 
-      <form id="ai-assist-form" class="rounded-xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
-        <div>
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <label for="ai-text" class="block text-sm font-medium text-slate-700">Task Prompt *</label>
-            <div class="flex flex-wrap items-center gap-3">
-              ${
-                canRegister
-                  ? `<button id="ai-sample-members-btn" type="button" class="text-xs font-medium text-teal-700 hover:text-teal-800">Insert member example</button>`
-                  : ''
-              }
-              ${
-                canRecord
-                  ? `<button id="ai-sample-payments-btn" type="button" class="text-xs font-medium text-teal-700 hover:text-teal-800">Insert payment example</button>`
-                  : ''
-              }
-            </div>
+      <section class="flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs" aria-label="AI Assist chat">
+        <div
+          id="ai-chat-thread"
+          class="max-h-[640px] min-h-[320px] flex-1 space-y-4 overflow-y-auto bg-slate-50 p-4 sm:p-5"
+          style="height: calc(100dvh - 330px);"
+          aria-live="polite"
+          aria-label="Chat messages"
+        ></div>
+
+        <form id="ai-chat-form" class="border-t border-slate-200 bg-white p-3 sm:p-4">
+          <div class="flex items-end gap-2">
+            <textarea
+              id="ai-chat-input"
+              rows="1"
+              placeholder="${
+                canRegister && !canRecord
+                  ? 'Ask a question, or describe members to register…'
+                  : 'Ask a question, or describe payments to record…'
+              }"
+              class="max-h-40 flex-1 resize-none overflow-y-auto rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
+              aria-label="Chat message"
+            ></textarea>
+            <button
+              id="ai-chat-send-btn"
+              type="submit"
+              disabled
+              class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-teal-700 text-white shadow-xs transition hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-40"
+              aria-label="Send message"
+            >
+              <svg class="h-4 w-4 translate-x-px" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M3.4 20.4 21.85 12 3.4 3.6l-.01 6.53L14 12 3.39 13.87l.01 6.53Z" />
+              </svg>
+            </button>
           </div>
-          <textarea
-            id="ai-text"
-            name="text"
-            rows="6"
-            required
-            placeholder="${
-              canRegister && !canRecord
-                ? 'Example:\nRegister AB/26A/1001, Jane Doe, Call-up NYSC/ABJ/2026/001122, Phone 08012345678, joined 2026-04-01, passing out 2027-03-31.'
-                : 'Example:\nAB/26A/4223 paid Jan and Feb 2026 via bank transfer, and also paid Excursion Levy via cash.\nAB/26A/0556 paid March 2026.'
-            }"
-            class="mt-1.5 block w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900"
-          ></textarea>
-        </div>
-
-        <div class="flex justify-end">
-          <button id="ai-run-btn" type="submit" class="rounded-lg bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50">Run AI Assist</button>
-        </div>
-      </form>
-
-      <div id="ai-result-container" aria-live="polite"></div>
+          <p class="mt-2 text-[11px] text-slate-400">
+            Press <span class="font-semibold text-slate-500">Enter</span> to send, <span class="font-semibold text-slate-500">Shift + Enter</span> for a new line.
+            Executed actions appear as cards below — you can reverse them from there.
+          </p>
+        </form>
+      </section>
     </div>
   `;
 
-  const form = container.querySelector('#ai-assist-form');
-  const textArea = container.querySelector('#ai-text');
-  const runBtn = container.querySelector('#ai-run-btn');
-  const resultContainer = container.querySelector('#ai-result-container');
+  const thread = container.querySelector('#ai-chat-thread');
+  const form = container.querySelector('#ai-chat-form');
+  const input = container.querySelector('#ai-chat-input');
+  const sendBtn = container.querySelector('#ai-chat-send-btn');
+  const clearBtn = container.querySelector('#ai-clear-chat-btn');
 
-  container.querySelector('#ai-sample-members-btn')?.addEventListener('click', () => {
-    textArea.value =
-      'Register these members (all joined 2026-04-01, passing out 2027-03-31):\n' +
-      '1. Adaobi Okafor | State Code: AB/26A/1101 | Call-up: NYSC/ABJ/2026/110011 | Phone: 08011112222\n' +
-      '2. Tunde Balogun | State Code: AB/26A/1102 | Call-up: NYSC/ABJ/2026/110022 | Phone: 08033334444';
-  });
+  function formatTime(at) {
+    const date = at ? new Date(at) : null;
+    if (!date || Number.isNaN(date.getTime())) return '';
+    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
 
-  container.querySelector('#ai-sample-payments-btn')?.addEventListener('click', () => {
-    textArea.value =
-      'AB/26A/4223 paid January and February 2026 via bank transfer.\n' +
-      'AB/26A/0556 paid January 2026 via cash.';
-  });
+  function welcomeHtml() {
+    const chips = [
+      { key: 'question', label: 'How many members have not passed out?' },
+      ...(canRegister ? [{ key: 'members', label: 'Example: register members' }] : []),
+      ...(canRecord ? [{ key: 'payments', label: 'Example: record payments' }] : []),
+      ...(canRecord ? [{ key: 'waive', label: 'Example: waive dues' }] : []),
+    ];
+
+    return `
+      <div class="flex h-full flex-col items-center justify-center px-4 py-8 text-center">
+        <div class="flex h-12 w-12 items-center justify-center rounded-full bg-teal-50 text-teal-700">
+          <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3l1.7 4.6L18 9.2l-4.3 1.6L12 15.4l-1.7-4.6L6 9.2l4.3-1.6L12 3Z" />
+            <path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z" />
+            <path d="M5 16l.6 1.6L7.2 18.2l-1.6.6L5 20.4l-.6-1.6L2.8 18.2l1.6-.6L5 16Z" />
+          </svg>
+        </div>
+        <h3 class="mt-4 text-base font-bold text-slate-900">How can I help?</h3>
+        <p class="mt-1 max-w-md text-sm text-slate-600">
+          Ask me anything about this group, or give me a task — for example:
+          <span class="font-medium text-slate-800">“AB/26A/4223 paid Jan and Feb 2026 via bank transfer”</span>.
+          I’ll confirm the results below and you can reverse any action from its card.
+        </p>
+        <div class="mt-5 flex flex-wrap items-center justify-center gap-2">
+          ${chips
+            .map(
+              (chip) => `
+            <button
+              type="button"
+              data-example="${escapeHtml(chip.key)}"
+              class="ai-example-chip rounded-full border border-teal-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-teal-800 shadow-xs transition hover:border-teal-300 hover:bg-teal-50"
+            >
+              ${escapeHtml(chip.label)}
+            </button>`
+            )
+            .join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  function typingHtml() {
+    return `
+      <div class="flex items-start gap-2.5" data-typing-indicator>
+        <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-teal-700 text-[10px] font-bold text-white">AI</div>
+        <div class="rounded-2xl rounded-tl-md border border-slate-200 bg-white px-4 py-3 shadow-xs">
+          <span class="flex items-center gap-1.5" aria-label="AI is typing">
+            <span class="h-2 w-2 animate-bounce rounded-full bg-slate-400" style="animation-delay: 0ms"></span>
+            <span class="h-2 w-2 animate-bounce rounded-full bg-slate-400" style="animation-delay: 150ms"></span>
+            <span class="h-2 w-2 animate-bounce rounded-full bg-slate-400" style="animation-delay: 300ms"></span>
+          </span>
+        </div>
+      </div>
+    `;
+  }
+
+  function messageHtml(message, idx) {
+    const time = formatTime(message.at);
+
+    if (message.role === 'user') {
+      return `
+        <div class="flex flex-col items-end">
+          <div class="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-teal-700 px-4 py-2.5 text-sm text-white shadow-xs sm:max-w-[75%]">${escapeHtml(message.content)}</div>
+          ${time ? `<span class="mt-1 text-[11px] text-slate-400">${escapeHtml(time)}</span>` : ''}
+        </div>
+      `;
+    }
+
+    const bubbleClass = message.error
+      ? 'border-rose-200 bg-rose-50 text-rose-900'
+      : 'border-slate-200 bg-white text-slate-800';
+
+    return `
+      <div class="flex items-start gap-2.5">
+        <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-teal-700 text-[10px] font-bold text-white">AI</div>
+        <div class="min-w-0 max-w-[88%] sm:max-w-[82%]">
+          <div class="rounded-2xl rounded-tl-md border ${bubbleClass} px-4 py-2.5 shadow-xs">
+            <div class="whitespace-pre-wrap break-words text-sm">${escapeHtml(message.content)}</div>
+            ${message.result?.items?.length ? `<div class="mt-3">${buildResultCards(message.result, idx)}</div>` : ''}
+          </div>
+          ${time ? `<span class="mt-1 block text-[11px] text-slate-400">${escapeHtml(time)}</span>` : ''}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderThread() {
+    thread.innerHTML = messages.length
+      ? messages.map((m, idx) => messageHtml(m, idx)).join('') + (isSending ? typingHtml() : '')
+      : welcomeHtml();
+    thread.scrollTop = thread.scrollHeight;
+    clearBtn.disabled = !messages.length || isSending;
+  }
+
+  function updateComposerState() {
+    sendBtn.disabled = isSending || !input.value.trim();
+  }
+
+  function autoGrowInput() {
+    input.style.height = 'auto';
+    input.style.height = `${Math.min(input.scrollHeight, 160)}px`;
+  }
+
+  function fillComposer(text) {
+    input.value = text;
+    autoGrowInput();
+    updateComposerState();
+    input.focus();
+  }
+
+  async function sendMessage(text) {
+    const content = String(text || '').trim();
+    if (!content || isSending) return;
+
+    messages.push({ role: 'user', content, at: Date.now() });
+    persistMessages();
+    isSending = true;
+    renderThread();
+    updateComposerState();
+
+    try {
+      const history = messages
+        .filter((m) => !m.error)
+        .slice(-20)
+        .map((m) => ({ role: m.role, content: m.content }));
+      const res = await api.aiAssistChat(group.groupId, {
+        messages: history,
+        paymentMethod: 'bank_transfer',
+      });
+      messages.push({
+        role: 'assistant',
+        content: res.data?.reply || res.message || 'Done.',
+        at: Date.now(),
+        result: res.data?.summary ? res.data : null,
+      });
+    } catch (error) {
+      messages.push({
+        role: 'assistant',
+        content: `Sorry, I couldn't complete that request. ${error.message}`,
+        at: Date.now(),
+        error: true,
+      });
+    } finally {
+      isSending = false;
+      messages = messages.slice(-MAX_STORED_MESSAGES);
+      persistMessages();
+      renderThread();
+      updateComposerState();
+      input.focus();
+    }
+  }
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    resultContainer.innerHTML = '';
-    runBtn.disabled = true;
-    runBtn.textContent = 'Running...';
+    const text = input.value;
+    input.value = '';
+    autoGrowInput();
+    await sendMessage(text);
+  });
 
-    const fd = new FormData(form);
+  input.addEventListener('input', () => {
+    autoGrowInput();
+    updateComposerState();
+  });
+
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      form.requestSubmit();
+    }
+  });
+
+  clearBtn.addEventListener('click', () => {
+    if (isSending) return;
+    messages = [];
     try {
-      const res = await api.aiAssistRun(group.groupId, {
-        text: fd.get('text'),
-        paymentMethod: 'bank_transfer',
+      sessionStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // Ignore storage errors — in-memory state is already cleared.
+    }
+    renderThread();
+    input.focus();
+  });
+
+  // Suggestion chips (welcome screen) and Reverse buttons (result cards)
+  // both live inside the thread, so handle their clicks via delegation.
+  thread.addEventListener('click', async (e) => {
+    const chip = e.target.closest('[data-example]');
+    if (chip) {
+      const example = EXAMPLES[chip.dataset.example];
+      if (example) fillComposer(example);
+      return;
+    }
+
+    const reverseBtn = e.target.closest('.ai-reverse-btn');
+    if (!reverseBtn || reverseBtn.disabled) return;
+
+    const card = reverseBtn.closest('[data-action-card]');
+    const statusSlot = card?.querySelector('[data-status-slot]');
+    reverseBtn.disabled = true;
+    reverseBtn.textContent = 'Reversing...';
+    try {
+      await api.aiAssistReverse(group.groupId, {
+        intent: reverseBtn.dataset.intent,
+        paymentId: reverseBtn.dataset.paymentId || undefined,
+        stateCode: reverseBtn.dataset.stateCode || undefined,
       });
-      showToast(res.message);
-      renderExecutionResult(res.data, res.message);
+      if (statusSlot) {
+        statusSlot.innerHTML =
+          '<span class="inline-flex items-center rounded-full bg-slate-200 px-2.5 py-0.5 text-xs font-medium text-slate-700">Reversed</span>';
+      }
+      reverseBtn.textContent = 'Reversed';
+      showToast('Action reversed.');
     } catch (error) {
-      resultContainer.innerHTML = renderError(error.message);
-    } finally {
-      runBtn.disabled = false;
-      runBtn.textContent = 'Run AI Assist';
+      showToast(error.message, 'error');
+      reverseBtn.disabled = false;
+      reverseBtn.textContent = 'Reverse';
     }
   });
 
@@ -114,9 +363,9 @@ export function renderAiAssistView(container, group) {
 
   function renderSummaryHeader(title, { executedCount, skippedCount, failedCount }) {
     return `
-      <div class="border-b border-slate-200 pb-4 space-y-3">
-        <h3 class="text-base font-bold text-slate-900">${escapeHtml(title)}</h3>
-        <div class="grid grid-cols-3 gap-2.5">
+      <div class="space-y-2.5 border-b border-slate-100 pb-3">
+        <h4 class="text-sm font-bold text-slate-900">${escapeHtml(title)}</h4>
+        <div class="grid grid-cols-3 gap-2">
           <div class="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2">
             <p class="text-[11px] font-medium text-emerald-700">Successful</p>
             <p class="text-lg font-extrabold text-emerald-700">${executedCount}</p>
@@ -144,36 +393,36 @@ export function renderAiAssistView(container, group) {
     return `<span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize ring-1 ring-inset ${cls}">Target: ${escapeHtml(targetStatus || '—')}</span>`;
   }
 
-  function renderExecutionResult(data) {
+  function buildResultCards(data, msgIdx) {
     const items = data.items || [];
     const summary = data.summary || { executedCount: 0, skippedCount: 0, failedCount: 0 };
 
     if (data.intent === 'register_members') {
-      resultContainer.innerHTML = `
-        <div class="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs space-y-4">
+      return `
+        <div class="space-y-3">
           ${renderSummaryHeader('Bulk Member Registration', summary)}
-
           <div class="space-y-3">
             ${items
               .map(
                 (item, idx) => `
-              <div data-action-card="${idx}" class="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2.5">
+              <div data-action-card="${idx}" class="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
                 <div class="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <div class="flex flex-wrap items-center gap-2">
                       <span class="font-bold text-slate-900">${escapeHtml(item.stateCode || '—')}</span>
                       <span data-status-slot>${statusPill(item.executionStatus)}</span>
                     </div>
-                    <p class="text-xs font-medium text-slate-700 mt-0.5">${escapeHtml(item.fullName || '—')}</p>
+                    <p class="mt-0.5 text-xs font-medium text-slate-700">${escapeHtml(item.fullName || '—')}</p>
                   </div>
                   ${
                     item.executionStatus === 'executed'
                       ? `<button
                           type="button"
                           data-reverse-idx="${idx}"
+                          data-msg-idx="${msgIdx}"
                           data-intent="register_members"
                           data-state-code="${escapeHtml(item.stateCode || '')}"
-                          class="ai-reverse-btn rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50 transition"
+                          class="ai-reverse-btn rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-50 disabled:opacity-50"
                         >
                           Reverse
                         </button>`
@@ -187,7 +436,7 @@ export function renderAiAssistView(container, group) {
                 </div>
                 ${
                   (item.errors || []).length || item.executionMessage
-                    ? `<div class="text-xs space-y-0.5">
+                    ? `<div class="space-y-0.5 text-xs">
                         ${(item.errors || []).map((err) => `<div class="text-rose-700">${escapeHtml(err)}</div>`).join('')}
                         ${item.executionMessage ? `<div class="text-rose-700">${escapeHtml(item.executionMessage)}</div>` : ''}
                       </div>`
@@ -200,16 +449,17 @@ export function renderAiAssistView(container, group) {
           </div>
         </div>
       `;
-    } else if (data.intent === 'update_dues_status') {
-      resultContainer.innerHTML = `
-        <div class="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs space-y-4">
-          ${renderSummaryHeader('Dues Status Update', summary)}
+    }
 
+    if (data.intent === 'update_dues_status') {
+      return `
+        <div class="space-y-3">
+          ${renderSummaryHeader('Dues Status Update', summary)}
           <div class="space-y-3">
             ${items
               .map(
                 (item) => `
-              <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2.5">
+              <div class="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
                 <div class="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <div class="flex flex-wrap items-center gap-2">
@@ -217,12 +467,12 @@ export function renderAiAssistView(container, group) {
                       <span>${statusPill(item.executionStatus)}</span>
                       ${targetStatusBadge(item.targetStatus)}
                     </div>
-                    ${item.fullName ? `<p class="text-xs font-medium text-slate-700 mt-0.5">${escapeHtml(item.fullName)}</p>` : ''}
+                    ${item.fullName ? `<p class="mt-0.5 text-xs font-medium text-slate-700">${escapeHtml(item.fullName)}</p>` : ''}
                   </div>
                 </div>
                 ${
                   item.updatedObligations?.length
-                    ? `<div class="rounded-lg border border-slate-200/80 bg-white px-3 py-2 text-xs text-slate-600 space-y-1">
+                    ? `<div class="space-y-1 rounded-lg border border-slate-200/80 bg-white px-3 py-2 text-xs text-slate-600">
                         ${item.updatedObligations
                           .map(
                             (o) =>
@@ -234,73 +484,7 @@ export function renderAiAssistView(container, group) {
                 }
                 ${
                   (item.errors || []).length || (item.warnings || []).length || item.executionMessage
-                    ? `<div class="text-xs space-y-0.5">
-                        ${(item.errors || []).map((err) => `<div class="text-rose-700">${escapeHtml(err)}</div>`).join('')}
-                        ${(item.warnings || []).map((w) => `<div class="text-amber-700">${escapeHtml(w)}</div>`).join('')}
-                        ${item.executionMessage ? `<div class="text-rose-700">${escapeHtml(item.executionMessage)}</div>` : ''}
-                      </div>`
-                    : ''
-                }
-              </div>
-            `
-              )
-              .join('')}
-          </div>
-        </div>
-      `;
-    } else {
-      resultContainer.innerHTML = `
-        <div class="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs space-y-4">
-          ${renderSummaryHeader('Bulk Payment Recording', summary)}
-
-          <div class="space-y-3">
-            ${items
-              .map(
-                (item, idx) => `
-              <div data-action-card="${idx}" class="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2.5">
-                <div class="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <div class="flex flex-wrap items-center gap-2">
-                      <span class="font-bold text-slate-900">${escapeHtml(item.stateCode || '—')}</span>
-                      <span data-status-slot>${statusPill(item.executionStatus)}</span>
-                    </div>
-                    ${item.fullName ? `<p class="text-xs font-medium text-slate-700 mt-0.5">${escapeHtml(item.fullName)}</p>` : ''}
-                  </div>
-                  <div class="flex items-center gap-2">
-                    <div class="text-right">
-                      <p class="text-sm font-bold text-slate-900">${escapeHtml(formatNaira(item.suggestedAmountReceived))}</p>
-                      ${item.paymentMethod ? `<p class="text-[11px] capitalize text-slate-500">${escapeHtml(item.paymentMethod.replace(/_/g, ' '))}</p>` : ''}
-                    </div>
-                    ${
-                      item.executionStatus === 'executed' && item.paymentId
-                        ? `<button
-                            type="button"
-                            data-reverse-idx="${idx}"
-                            data-intent="record_payments"
-                            data-payment-id="${escapeHtml(item.paymentId)}"
-                            class="ai-reverse-btn rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50 transition"
-                          >
-                            Reverse
-                          </button>`
-                        : ''
-                    }
-                  </div>
-                </div>
-                ${
-                  item.allocations?.length
-                    ? `<div class="rounded-lg border border-slate-200/80 bg-white px-3 py-2 text-xs text-slate-600 space-y-1">
-                        ${item.allocations
-                          .map(
-                            (a) =>
-                              `<div class="flex items-center justify-between gap-2"><span>${escapeHtml(a.dueName)}${a.billingPeriod ? ` (${escapeHtml(a.billingPeriod.slice(0, 7))})` : ''}</span><strong class="text-slate-900">${escapeHtml(formatNaira(a.amount))}</strong></div>`
-                          )
-                          .join('')}
-                      </div>`
-                    : ''
-                }
-                ${
-                  (item.errors || []).length || (item.warnings || []).length || item.executionMessage
-                    ? `<div class="text-xs space-y-0.5">
+                    ? `<div class="space-y-0.5 text-xs">
                         ${(item.errors || []).map((err) => `<div class="text-rose-700">${escapeHtml(err)}</div>`).join('')}
                         ${(item.warnings || []).map((w) => `<div class="text-amber-700">${escapeHtml(w)}</div>`).join('')}
                         ${item.executionMessage ? `<div class="text-rose-700">${escapeHtml(item.executionMessage)}</div>` : ''}
@@ -316,31 +500,74 @@ export function renderAiAssistView(container, group) {
       `;
     }
 
-    resultContainer.querySelectorAll('.ai-reverse-btn').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const idx = btn.dataset.reverseIdx;
-        const card = resultContainer.querySelector(`[data-action-card="${idx}"]`);
-        const statusSlot = card?.querySelector('[data-status-slot]');
-        btn.disabled = true;
-        btn.textContent = 'Reversing...';
-        try {
-          await api.aiAssistReverse(group.groupId, {
-            intent: btn.dataset.intent,
-            paymentId: btn.dataset.paymentId || undefined,
-            stateCode: btn.dataset.stateCode || undefined,
-          });
-          if (statusSlot) {
-            statusSlot.innerHTML =
-              '<span class="inline-flex items-center rounded-full bg-slate-200 px-2.5 py-0.5 text-xs font-medium text-slate-700">Reversed</span>';
-          }
-          btn.textContent = 'Reversed';
-          showToast('Action reversed.');
-        } catch (error) {
-          showToast(error.message, 'error');
-          btn.disabled = false;
-          btn.textContent = 'Reverse';
-        }
-      });
-    });
+    return `
+      <div class="space-y-3">
+        ${renderSummaryHeader('Bulk Payment Recording', summary)}
+        <div class="space-y-3">
+          ${items
+            .map(
+              (item, idx) => `
+            <div data-action-card="${idx}" class="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="font-bold text-slate-900">${escapeHtml(item.stateCode || '—')}</span>
+                    <span data-status-slot>${statusPill(item.executionStatus)}</span>
+                  </div>
+                  ${item.fullName ? `<p class="mt-0.5 text-xs font-medium text-slate-700">${escapeHtml(item.fullName)}</p>` : ''}
+                </div>
+                <div class="flex items-center gap-2">
+                  <div class="text-right">
+                    <p class="text-sm font-bold text-slate-900">${escapeHtml(formatNaira(item.suggestedAmountReceived))}</p>
+                    ${item.paymentMethod ? `<p class="text-[11px] capitalize text-slate-500">${escapeHtml(item.paymentMethod.replace(/_/g, ' '))}</p>` : ''}
+                  </div>
+                  ${
+                    item.executionStatus === 'executed' && item.paymentId
+                      ? `<button
+                          type="button"
+                          data-reverse-idx="${idx}"
+                          data-msg-idx="${msgIdx}"
+                          data-intent="record_payments"
+                          data-payment-id="${escapeHtml(item.paymentId)}"
+                          class="ai-reverse-btn rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-50 disabled:opacity-50"
+                        >
+                          Reverse
+                        </button>`
+                      : ''
+                  }
+                </div>
+              </div>
+              ${
+                item.allocations?.length
+                  ? `<div class="space-y-1 rounded-lg border border-slate-200/80 bg-white px-3 py-2 text-xs text-slate-600">
+                      ${item.allocations
+                        .map(
+                          (a) =>
+                            `<div class="flex items-center justify-between gap-2"><span>${escapeHtml(a.dueName)}${a.billingPeriod ? ` (${escapeHtml(a.billingPeriod.slice(0, 7))})` : ''}</span><strong class="text-slate-900">${escapeHtml(formatNaira(a.amount))}</strong></div>`
+                        )
+                        .join('')}
+                    </div>`
+                  : ''
+                }
+              ${
+                (item.errors || []).length || (item.warnings || []).length || item.executionMessage
+                  ? `<div class="space-y-0.5 text-xs">
+                      ${(item.errors || []).map((err) => `<div class="text-rose-700">${escapeHtml(err)}</div>`).join('')}
+                      ${(item.warnings || []).map((w) => `<div class="text-amber-700">${escapeHtml(w)}</div>`).join('')}
+                      ${item.executionMessage ? `<div class="text-rose-700">${escapeHtml(item.executionMessage)}</div>` : ''}
+                    </div>`
+                  : ''
+              }
+            </div>
+          `
+            )
+            .join('')}
+        </div>
+      </div>
+    `;
   }
+
+  renderThread();
+  updateComposerState();
+  input.focus();
 }

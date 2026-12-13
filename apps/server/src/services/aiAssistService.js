@@ -1,7 +1,14 @@
 import { supabase } from '../config/supabase.js';
 import { toKobo, fromKobo } from '../utils/money.js';
 import { normalizeCallUpNumber, normalizeFullName } from '../utils/format.js';
-import { parseAiAssistText, parsePaymentTextWithAI } from './aiProviderService.js';
+import {
+  parseAiAssistText,
+  parsePaymentTextWithAI,
+  chatWithAiAssist,
+  callGeminiChatTurn,
+  buildAiChatAnswerSystemPrompt,
+} from './aiProviderService.js';
+import { executeAiChatTool, AI_CHAT_TOOL_DECLARATIONS } from './aiChatToolsService.js';
 import { registerMember, updateMemberObligationStatus } from './memberService.js';
 import { recordPayment } from './paymentService.js';
 
@@ -551,20 +558,21 @@ export async function executeApprovedBulkMembers({ groupId, items, actorId }) {
   };
 }
 
-export async function runAiAssistTask({
+async function executeAiIntent({
   groupId,
   role,
   actorId,
-  text,
+  intent,
+  entries,
+  provider,
   paymentMethod = 'bank_transfer',
 }) {
-  const aiResult = await parseAiAssistText(text);
-  assertRoleCanExecuteIntent(role, aiResult.intent);
+  assertRoleCanExecuteIntent(role, intent);
 
-  if (aiResult.intent === 'register_members') {
+  if (intent === 'register_members') {
     const preview = await validateAndPreviewBulkMembers({
       groupId,
-      rawEntries: aiResult.entries,
+      rawEntries: entries,
     });
     const validItems = preview.items.filter((item) => item.valid);
     const execution =
@@ -586,8 +594,8 @@ export async function runAiAssistTask({
     });
 
     return {
-      intent: aiResult.intent,
-      provider: aiResult.provider,
+      intent,
+      provider,
       summary: {
         totalParsed: preview.summary.totalParsed,
         executedCount: execution.succeededCount,
@@ -598,14 +606,14 @@ export async function runAiAssistTask({
     };
   }
 
-  if (aiResult.intent === 'update_dues_status') {
-    const entries = Array.isArray(aiResult.entries) ? aiResult.entries : [];
+  if (intent === 'update_dues_status') {
+    const dueEntries = Array.isArray(entries) ? entries : [];
     const items = [];
     let executedCount = 0;
     let skippedCount = 0;
     let failedCount = 0;
 
-    for (const raw of entries) {
+    for (const raw of dueEntries) {
       const stateCode = typeof raw?.stateCode === 'string' ? raw.stateCode.trim().toUpperCase() : '';
       const targetStatus = ['waived', 'unpaid', 'paid'].includes(raw?.targetStatus)
         ? raw.targetStatus
@@ -782,10 +790,10 @@ export async function runAiAssistTask({
     }
 
     return {
-      intent: aiResult.intent,
-      provider: aiResult.provider,
+      intent,
+      provider,
       summary: {
-        totalParsed: entries.length,
+        totalParsed: dueEntries.length,
         executedCount,
         skippedCount,
         failedCount,
@@ -796,8 +804,8 @@ export async function runAiAssistTask({
 
   const preview = await validateAndPreviewBulkPayments({
     groupId,
-    rawEntries: aiResult.entries,
-    provider: aiResult.provider,
+    rawEntries: entries,
+    provider,
     paymentMethod,
   });
   const validItems = preview.items.filter((item) => item.valid);
@@ -827,15 +835,16 @@ export async function runAiAssistTask({
     const execResult = execution.results[execCursor++];
     return {
       ...item,
-      paymentId: execResult?.paymentId || null,
+      paymentId:
+        execResult?.payment?.new_payment_id || execResult?.payment?.id || execResult?.paymentId || null,
       executionStatus: execResult?.status === 'success' ? 'executed' : 'failed',
       executionMessage: execResult?.message || null,
     };
   });
 
   return {
-    intent: aiResult.intent,
-    provider: aiResult.provider,
+    intent,
+    provider,
     summary: {
       totalParsed: preview.summary.totalParsed,
       executedCount: execution.succeededCount,
@@ -844,6 +853,295 @@ export async function runAiAssistTask({
     },
     items,
   };
+}
+
+// Single-shot runner kept for backwards compatibility (POST /ai-assist/run).
+export async function runAiAssistTask({
+  groupId,
+  role,
+  actorId,
+  text,
+  paymentMethod = 'bank_transfer',
+}) {
+  const aiResult = await parseAiAssistText(text);
+  return executeAiIntent({
+    groupId,
+    role,
+    actorId,
+    intent: aiResult.intent,
+    entries: aiResult.entries,
+    provider: aiResult.provider,
+    paymentMethod,
+  });
+}
+
+const MAX_CHAT_MESSAGES = 20;
+
+// Sanitizes client-supplied chat history into clean user/assistant turns for
+// the model: trims content, drops anything malformed, ensures the history
+// starts with a user turn (Gemini requirement), and keeps the most recent
+// MAX_CHAT_MESSAGES turns.
+export function normalizeChatMessages(messages) {
+  if (!Array.isArray(messages)) return [];
+
+  const cleaned = messages
+    .filter(
+      (m) =>
+        m &&
+        (m.role === 'user' || m.role === 'assistant') &&
+        typeof m.content === 'string' &&
+        m.content.trim()
+    )
+    .map((m) => ({ role: m.role, content: m.content.trim().slice(0, 8000) }));
+
+  while (cleaned.length > 0 && cleaned[0].role === 'assistant') {
+    cleaned.shift();
+  }
+
+  return cleaned.slice(-MAX_CHAT_MESSAGES);
+}
+
+// Lightweight live snapshot of the group, injected into the chat prompt so
+// the assistant can answer data questions (member counts, collections,
+// outstanding dues) without inventing figures.
+async function buildGroupChatContext(groupId) {
+  const now = new Date();
+  const currentMonth = now.toISOString().slice(0, 7);
+  const [yearStr, monthStr] = currentMonth.split('-');
+  const nextYear = Number(monthStr) === 12 ? Number(yearStr) + 1 : Number(yearStr);
+  const nextMonth = Number(monthStr) === 12 ? 1 : Number(monthStr) + 1;
+  const monthStart = `${currentMonth}-01T00:00:00.000Z`;
+  const nextMonthStart = `${nextYear}-${String(nextMonth).padStart(2, '0')}-01T00:00:00.000Z`;
+  const today = now.toISOString().slice(0, 10);
+
+  const [groupRes, membershipsRes, rpcRes, monthPaymentsRes, leadershipRes, adminRolesRes] =
+    await Promise.all([
+    supabase.from('cds_groups').select('name').eq('id', groupId).maybeSingle(),
+    supabase
+      .from('memberships')
+      .select('status, service_end_date')
+      .eq('cds_group_id', groupId)
+      .in('status', ['active', 'completed']),
+    supabase.rpc('get_group_overall_financials', { p_group_id: groupId }),
+    supabase
+      .from('payments')
+      .select('amount_received, memberships!inner(cds_group_id)')
+      .eq('memberships.cds_group_id', groupId)
+      .gte('received_at', monthStart)
+      .lt('received_at', nextMonthStart),
+    supabase
+      .from('leadership_assignments')
+      .select(
+        'position, starts_on, memberships!inner(status, members!inner(state_code, full_name))'
+      )
+      .eq('cds_group_id', groupId)
+      .is('ends_on', null)
+      .order('starts_on', { ascending: false }),
+    supabase
+      .from('cds_group_admins')
+      .select(
+        'role, granted_at, memberships!inner(cds_group_id, members!inner(state_code, full_name))'
+      )
+      .eq('memberships.cds_group_id', groupId)
+      .is('revoked_at', null)
+      .order('granted_at', { ascending: false }),
+  ]);
+
+  if (membershipsRes.error) throw membershipsRes.error;
+  if (monthPaymentsRes.error) throw monthPaymentsRes.error;
+
+  const rows = membershipsRes.data || [];
+  const passedOut = rows.filter(
+    (m) => m.status === 'completed' || (m.service_end_date && m.service_end_date < today)
+  ).length;
+  const monthCollectedKobo = (monthPaymentsRes.data || []).reduce(
+    (sum, p) => sum + toKobo(p.amount_received ?? 0),
+    0n
+  );
+
+  const rpcRow = !rpcRes.error && Array.isArray(rpcRes.data) ? rpcRes.data[0] : null;
+
+  if (leadershipRes.error) {
+    console.error('Failed to load leadership for AI chat context:', leadershipRes.error.message);
+  }
+  if (adminRolesRes.error) {
+    console.error('Failed to load admin roles for AI chat context:', adminRolesRes.error.message);
+  }
+
+  const currentLeadership = (leadershipRes.data || []).map((row) => ({
+    position: row.position,
+    fullName: row.memberships?.members?.full_name ?? null,
+    stateCode: row.memberships?.members?.state_code ?? null,
+    membershipStatus: row.memberships?.status ?? null,
+    startsOn: row.starts_on,
+  }));
+
+  const activeAdminRoles = (adminRolesRes.data || []).map((row) => ({
+    role: row.role,
+    fullName: row.memberships?.members?.full_name ?? null,
+    stateCode: row.memberships?.members?.state_code ?? null,
+    grantedAt: row.granted_at,
+  }));
+
+  return {
+    groupName: groupRes.data?.name ?? null,
+    currentMonth,
+    totalCurrentMembers: rows.length,
+    activeMembers: rows.filter((m) => m.status === 'active').length,
+    notPassedOut: rows.length - passedOut,
+    passedOut,
+    membersWithOutstandingDues: rpcRow ? Number(rpcRow.members_with_outstanding_dues ?? 0) : null,
+    currentMonthCollectedNaira: fromKobo(monthCollectedKobo),
+    totalCollectedNaira: rpcRow ? fromKobo(toKobo(rpcRow.total_amount_collected ?? 0)) : null,
+    totalOutstandingNaira: rpcRow ? fromKobo(toKobo(rpcRow.total_outstanding ?? 0)) : null,
+    currentLeadership,
+    activeAdminRoles,
+  };
+}
+
+const MAX_CHAT_TOOL_ROUNDS = 6;
+
+// Answers a "chat" question with the Gemini tool-calling loop: the model may
+// request group-scoped data tools (executed via executeAiChatTool, always
+// bound to the caller's groupId), sees the results, and replies in plain
+// text. Falls back to a no-tools final call if the round limit is hit.
+async function answerChatQuestion({ groupId, history, groupContext }) {
+  const contents = history.map((m) => ({
+    role: m.role === 'assistant' ? 'model' : 'user',
+    parts: [{ text: m.content }],
+  }));
+  const systemText = buildAiChatAnswerSystemPrompt(groupContext);
+
+  for (let round = 0; round < MAX_CHAT_TOOL_ROUNDS; round++) {
+    const turn = await callGeminiChatTurn({
+      contents,
+      systemText,
+      tools: AI_CHAT_TOOL_DECLARATIONS,
+    });
+
+    if (turn.functionCalls.length === 0) {
+      return (
+        turn.text.trim() ||
+        "I'm here to help with questions about this group — try asking about members, payments, dues, or clearance."
+      );
+    }
+
+    contents.push({ role: 'model', parts: turn.parts });
+
+    const functionResponses = [];
+    for (const call of turn.functionCalls) {
+      const result = await executeAiChatTool({ groupId, name: call.name, args: call.args });
+      functionResponses.push({
+        functionResponse: { name: call.name, response: { result } },
+      });
+    }
+    contents.push({ role: 'user', parts: functionResponses });
+  }
+
+  // Tool-round limit reached: one final no-tools call to summarize what was
+  // gathered. If that still yields nothing usable, be honest about it.
+  contents.push({
+    role: 'user',
+    parts: [
+      {
+        text: 'You have gathered enough information. Answer the user now based only on the tool results above, without requesting more tools.',
+      },
+    ],
+  });
+  const finalTurn = await callGeminiChatTurn({ contents, systemText });
+  return (
+    finalTurn.text.trim() ||
+    "I looked into that but couldn't pull the answer together — please try rephrasing, or check the relevant page (Members, Payments, or Reports)."
+  );
+}
+
+const INTENT_ACTION_NOUN = {
+  register_members: 'member registration(s)',
+  update_dues_status: 'dues update(s)',
+  record_payments: 'payment(s)',
+};
+
+// Conversational chat runner (POST /ai-assist/chat). Classifies the latest
+// user message in context: chat/clarify intents return a plain-text reply;
+// task intents execute through the same machinery as runAiAssistTask and
+// return a server-composed summary reply alongside the result items. A role
+// that cannot execute a task intent gets an explanatory chat reply instead
+// of an HTTP error, so the conversation can continue.
+export async function runAiAssistChat({
+  groupId,
+  role,
+  actorId,
+  messages,
+  paymentMethod = 'bank_transfer',
+}) {
+  const history = normalizeChatMessages(messages);
+
+  if (history.length === 0 || history[history.length - 1].role !== 'user') {
+    const err = new Error('Chat history must end with a user message.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  let groupContext = {};
+  try {
+    groupContext = await buildGroupChatContext(groupId);
+  } catch (contextError) {
+    console.error('Failed to build AI chat group context:', contextError.message);
+  }
+
+  const parsed = await chatWithAiAssist(history, groupContext);
+
+  if (parsed.intent === 'clarify') {
+    return {
+      intent: parsed.intent,
+      provider: parsed.provider,
+      reply:
+        parsed.reply?.trim() ||
+        'Could you share a bit more detail so I can help with that?',
+      summary: null,
+      items: [],
+    };
+  }
+
+  if (parsed.intent === 'chat') {
+    const reply = await answerChatQuestion({ groupId, history, groupContext });
+    return {
+      intent: parsed.intent,
+      provider: parsed.provider,
+      reply,
+      summary: null,
+      items: [],
+    };
+  }
+
+  try {
+    const result = await executeAiIntent({
+      groupId,
+      role,
+      actorId,
+      intent: parsed.intent,
+      entries: parsed.entries,
+      provider: parsed.provider,
+      paymentMethod,
+    });
+
+    return {
+      ...result,
+      reply: `Done — ${result.summary.executedCount} ${INTENT_ACTION_NOUN[parsed.intent]} successful, ${result.summary.skippedCount} skipped/duplicate, ${result.summary.failedCount} failed.`,
+    };
+  } catch (error) {
+    if (error.statusCode === 403) {
+      return {
+        intent: 'chat',
+        provider: parsed.provider,
+        deniedIntent: parsed.intent,
+        reply: `${error.message} I can still help answer questions about this group, or ask someone with the right role to run this task.`,
+        summary: null,
+        items: [],
+      };
+    }
+    throw error;
+  }
 }
 
 export async function reverseAiAssistAction({

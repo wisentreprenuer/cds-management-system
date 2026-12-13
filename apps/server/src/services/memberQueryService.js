@@ -36,6 +36,8 @@ export async function getGroupMembers({ groupId, page = 1, limit = 20, status, s
 
   if (status === 'cleared') {
     query = query.not('cleared_at', 'is', null);
+  } else if (status === 'not_cleared') {
+    query = query.is('cleared_at', null);
   } else if (status) {
     query = query.eq('status', status);
   }
@@ -55,8 +57,33 @@ export async function getGroupMembers({ groupId, page = 1, limit = 20, status, s
     throw error;
   }
 
+  // Group-wide passing-out summary for the Members KPI card. Deliberately
+  // ignores the page/filter/search above: it counts everyone who currently
+  // belongs to the group (active/completed memberships), using the same
+  // passed-out definition as getClearanceMembers.
+  const { data: summaryRows, error: summaryError } = await supabase
+    .from('memberships')
+    .select('status, service_end_date')
+    .eq('cds_group_id', groupId)
+    .in('status', ['active', 'completed']);
+
+  if (summaryError) {
+    throw summaryError;
+  }
+
+  const today = new Date().toISOString().slice(0, 10);
+  const passedOut = (summaryRows || []).filter(
+    (m) => m.status === 'completed' || (m.service_end_date && m.service_end_date < today)
+  ).length;
+  const summary = {
+    total: (summaryRows || []).length,
+    passedOut,
+    notPassedOut: (summaryRows || []).length - passedOut,
+  };
+
   return {
     members: data,
+    summary,
     pagination: {
       currentPage: page,
       limit,
