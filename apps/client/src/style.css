@@ -84,6 +84,17 @@
   }
 }
 
+@keyframes copy-pop {
+  from {
+    transform: scale(0.5);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   #quick-actions-sheet[open],
   .modal-pop[open],
@@ -249,6 +260,13 @@ html.dark textarea {
   background-color: #0f172a;
   color: #f1f5f9;
   border-color: #475569;
+}
+
+/* AI chat composer: the textarea sits inside a pill, so keep it transparent
+   — one single background (#1e293b from the pill's dark override) instead of
+   a darker rectangle behind the typed text. */
+html.dark #ai-chat-input {
+  background-color: transparent;
 }
 
 html.dark input[type='radio'],

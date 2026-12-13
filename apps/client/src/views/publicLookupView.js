@@ -237,7 +237,7 @@ export function renderPublicLookupView(container, { embedded = false } = {}) {
               <table class="min-w-full divide-y divide-slate-200 text-left text-sm">
                 <thead class="bg-slate-50 text-xs font-semibold uppercase text-slate-600">
                   <tr>
-                    <th scope="col" class="px-4 py-3">Due</th>
+                    <th scope="col" class="max-md:w-[42%] px-4 py-3">Due</th>
                     <th scope="col" class="px-4 py-3">Paid</th>
                     <th scope="col" class="px-4 py-3">Status</th>
                   </tr>

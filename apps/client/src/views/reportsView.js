@@ -63,7 +63,7 @@ export async function renderReportsView(container, group) {
             <table class="min-w-full divide-y divide-slate-200 text-left text-sm">
               <thead class="bg-slate-50 text-xs font-semibold uppercase text-slate-600">
                 <tr>
-                  <th scope="col" class="px-4 py-3">Month</th>
+                  <th scope="col" class="max-md:w-[40%] px-4 py-3">Month</th>
                   <th scope="col" class="px-4 py-3">Collected</th>
                   <th scope="col" class="px-4 py-3">Outstanding</th>
                 </tr>
@@ -100,7 +100,7 @@ export async function renderReportsView(container, group) {
             <table class="min-w-full divide-y divide-slate-200 text-left text-sm">
               <thead class="bg-slate-50 text-xs font-semibold uppercase text-slate-600">
                 <tr>
-                  <th scope="col" class="px-4 py-3">Custom Due</th>
+                  <th scope="col" class="max-md:w-[44%] px-4 py-3">Custom Due</th>
                   <th scope="col" class="px-4 py-3">Collected</th>
                   <th scope="col" class="px-4 py-3">Outstanding</th>
                 </tr>

@@ -235,8 +235,8 @@ export async function renderGovernanceView(container, group) {
               <thead class="bg-slate-50 text-xs font-semibold uppercase text-slate-600">
                 <tr>
                   <th scope="col" class="px-4 py-3">Position &amp; Role</th>
-                  <th scope="col" class="px-4 py-3">Member</th>
-                  <th scope="col" class="px-4 py-3">Action</th>
+                  <th scope="col" class="max-md:w-[36%] px-4 py-3">Member</th>
+                  <th scope="col" class="max-md:w-[22%] px-4 py-3">Action</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-100 bg-white">
@@ -367,7 +367,7 @@ export async function renderGovernanceView(container, group) {
             <table class="min-w-full divide-y divide-slate-200 text-left text-xs">
               <thead class="bg-slate-50 font-semibold uppercase text-slate-600">
                 <tr>
-                  <th scope="col" class="px-4 py-3">Actor</th>
+                  <th scope="col" class="max-md:w-[38%] px-4 py-3">Actor</th>
                   <th scope="col" class="px-4 py-3">Action</th>
                   <th scope="col" class="px-4 py-3">Entity</th>
                 </tr>

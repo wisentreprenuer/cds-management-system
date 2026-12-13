@@ -8,10 +8,18 @@ export function renderAiAssistView(container, group) {
   );
   const canRecord = ['treasurer', 'payment_recorder'].includes(group.role);
 
-  const capabilities = [];
-  if (canRegister) capabilities.push('register multiple Corp Members');
-  if (canRecord) capabilities.push('record single-member or multi-member payments');
-  if (canRecord) capabilities.push('waive or update dues status');
+  // Role-accurate capability description: only promise what this member's
+  // role can actually execute here, plus the data questions every AI role
+  // can ask. (Roles are singular, so register/record never co-occur.)
+  const capabilityPhrases = [];
+  if (canRegister) capabilityPhrases.push('register new members');
+  if (canRecord) capabilityPhrases.push('record payments');
+  if (canRecord) capabilityPhrases.push('waive dues or mark them unpaid');
+  capabilityPhrases.push('answer questions about this group using live data');
+  const capabilityText =
+    capabilityPhrases.length > 1
+      ? `I can ${capabilityPhrases.slice(0, -1).join(', ')}, and ${capabilityPhrases[capabilityPhrases.length - 1]}.`
+      : `I can ${capabilityPhrases[0]}.`;
 
   const EXAMPLES = {
     question: 'How many members have not passed out in this group?',
@@ -58,61 +66,68 @@ export function renderAiAssistView(container, group) {
   let isSending = false;
 
   container.innerHTML = `
-    <div class="space-y-4">
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 class="text-xl font-bold text-slate-900">AI Assist</h2>
-          <p class="text-sm text-slate-600">
-            Chat to register members, record payments, update dues, or ask about this group.
-            Your role can ${escapeHtml(capabilities.join(', ') || 'answer group questions')}.
-          </p>
-        </div>
+    <div class="mx-auto w-full max-w-3xl">
+      <div class="flex items-start justify-end gap-3 px-1">
         <button
           id="ai-clear-chat-btn"
           type="button"
-          class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
+          class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-slate-300 bg-white px-3.5 py-1.5 text-sm font-medium text-slate-700 shadow-xs transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
         >
-          New Chat
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+          New chat
         </button>
       </div>
 
-      <section class="flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs" aria-label="AI Assist chat">
+      <section class="flex flex-col" aria-label="AI Assist chat">
         <div
           id="ai-chat-thread"
-          class="max-h-[640px] min-h-[320px] flex-1 space-y-4 overflow-y-auto bg-slate-50 p-4 sm:p-5"
-          style="height: calc(100dvh - 330px);"
+          class="max-h-[680px] min-h-[320px] flex-1 space-y-6 overflow-y-auto px-1 py-6"
+          style="height: calc(100dvh - 320px);"
           aria-live="polite"
           aria-label="Chat messages"
         ></div>
 
-        <form id="ai-chat-form" class="border-t border-slate-200 bg-white p-3 sm:p-4">
-          <div class="flex items-end gap-2">
-            <textarea
-              id="ai-chat-input"
-              rows="1"
-              placeholder="${
-                canRegister && !canRecord
-                  ? 'Ask a question, or describe members to register…'
-                  : 'Ask a question, or describe payments to record…'
-              }"
-              class="max-h-40 flex-1 resize-none overflow-y-auto rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
-              aria-label="Chat message"
-            ></textarea>
-            <button
-              id="ai-chat-send-btn"
-              type="submit"
-              disabled
-              class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-teal-700 text-white shadow-xs transition hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-40"
-              aria-label="Send message"
-            >
-              <svg class="h-4 w-4 translate-x-px" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M3.4 20.4 21.85 12 3.4 3.6l-.01 6.53L14 12 3.39 13.87l.01 6.53Z" />
-              </svg>
-            </button>
+        <form id="ai-chat-form" class="px-1 pb-1 pt-2">
+          <div class="rounded-[28px] border border-slate-300 bg-white px-3 pb-2 pt-3 shadow-[0_2px_16px_rgba(0,0,0,0.08)] transition focus-within:border-slate-400">
+            <div class="flex items-end gap-2">
+              <textarea
+                id="ai-chat-input"
+                rows="1"
+                placeholder="${
+                  canRegister && !canRecord
+                    ? 'Ask a question, or describe members to register…'
+                    : 'Ask a question, or describe a payment to record…'
+                }"
+                class="max-h-40 min-w-0 flex-1 resize-none overflow-y-auto bg-transparent px-2 py-1.5 text-[15px] leading-relaxed text-slate-900 outline-none [scrollbar-width:none] placeholder:text-slate-400 [&::-webkit-scrollbar]:hidden"
+                aria-label="Chat message"
+              ></textarea>
+              <button
+                id="ai-chat-send-btn"
+                type="submit"
+                disabled
+                class="mb-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-900 text-white transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400"
+                aria-label="Send message"
+              >
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 19V5M5 12l7-7 7 7" />
+                </svg>
+              </button>
+            </div>
+            ${
+              canRecord
+                ? `<div class="mt-1 flex items-center gap-1.5 px-1">
+                    <button id="ai-example-payments-btn" type="button" title="Insert a payment recording example" class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-100">
+                      <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2" /><circle cx="12" cy="12" r="2.6" /><path d="M6 12h.01M18 12h.01" /></svg>
+                      <span class="hidden sm:inline">Payment example</span>
+                    </button>
+                  </div>`
+                : ''
+            }
           </div>
-          <p class="mt-2 text-[11px] text-slate-400">
-            Press <span class="font-semibold text-slate-500">Enter</span> to send, <span class="font-semibold text-slate-500">Shift + Enter</span> for a new line.
-            Executed actions appear as cards below — you can reverse them from there.
+          <p class="mt-2.5 px-2 text-center text-[11px] leading-relaxed text-slate-400">
+            AI Assist can make mistakes. Executed actions appear as cards in the chat — review them, and reverse any from there.
           </p>
         </form>
       </section>
@@ -125,11 +140,16 @@ export function renderAiAssistView(container, group) {
   const sendBtn = container.querySelector('#ai-chat-send-btn');
   const clearBtn = container.querySelector('#ai-clear-chat-btn');
 
-  function formatTime(at) {
-    const date = at ? new Date(at) : null;
-    if (!date || Number.isNaN(date.getTime())) return '';
-    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  }
+  const CHIP_ICONS = {
+    question:
+      '<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5Z" /></svg>',
+    members:
+      '<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M19 8v6M22 11h-6" /></svg>',
+    payments:
+      '<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2" /><circle cx="12" cy="12" r="2.6" /><path d="M6 12h.01M18 12h.01" /></svg>',
+    waive:
+      '<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1Z" /><path d="M4 22v-7" /></svg>',
+  };
 
   function welcomeHtml() {
     const chips = [
@@ -141,28 +161,28 @@ export function renderAiAssistView(container, group) {
 
     return `
       <div class="flex h-full flex-col items-center justify-center px-4 py-8 text-center">
-        <div class="flex h-12 w-12 items-center justify-center rounded-full bg-teal-50 text-teal-700">
-          <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <div class="text-slate-900">
+          <svg class="h-9 w-9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 3l1.7 4.6L18 9.2l-4.3 1.6L12 15.4l-1.7-4.6L6 9.2l4.3-1.6L12 3Z" />
             <path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z" />
             <path d="M5 16l.6 1.6L7.2 18.2l-1.6.6L5 20.4l-.6-1.6L2.8 18.2l1.6-.6L5 16Z" />
           </svg>
         </div>
-        <h3 class="mt-4 text-base font-bold text-slate-900">How can I help?</h3>
-        <p class="mt-1 max-w-md text-sm text-slate-600">
-          Ask me anything about this group, or give me a task — for example:
-          <span class="font-medium text-slate-800">“AB/26A/4223 paid Jan and Feb 2026 via bank transfer”</span>.
-          I’ll confirm the results below and you can reverse any action from its card.
+        <h3 class="mt-4 text-2xl font-semibold tracking-tight text-slate-900">What can I help with?</h3>
+        <p class="mt-2 max-w-md text-sm leading-relaxed text-slate-500">
+          ${escapeHtml(capabilityText)}
+          ${canRecord ? 'For example: <span class="font-medium text-slate-700">“AB/26A/4223 paid Jan and Feb 2026 via bank transfer”</span>.' : ''}
         </p>
-        <div class="mt-5 flex flex-wrap items-center justify-center gap-2">
+        <div class="mt-6 flex flex-wrap items-center justify-center gap-2">
           ${chips
             .map(
               (chip) => `
             <button
               type="button"
               data-example="${escapeHtml(chip.key)}"
-              class="ai-example-chip rounded-full border border-teal-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-teal-800 shadow-xs transition hover:border-teal-300 hover:bg-teal-50"
+              class="ai-example-chip inline-flex items-center gap-2 rounded-full border border-slate-300 bg-white px-4 py-2 text-sm text-slate-700 transition hover:bg-slate-100"
             >
+              <span class="text-teal-700">${CHIP_ICONS[chip.key] || ''}</span>
               ${escapeHtml(chip.label)}
             </button>`
             )
@@ -174,45 +194,47 @@ export function renderAiAssistView(container, group) {
 
   function typingHtml() {
     return `
-      <div class="flex items-start gap-2.5" data-typing-indicator>
-        <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-teal-700 text-[10px] font-bold text-white">AI</div>
-        <div class="rounded-2xl rounded-tl-md border border-slate-200 bg-white px-4 py-3 shadow-xs">
-          <span class="flex items-center gap-1.5" aria-label="AI is typing">
-            <span class="h-2 w-2 animate-bounce rounded-full bg-slate-400" style="animation-delay: 0ms"></span>
-            <span class="h-2 w-2 animate-bounce rounded-full bg-slate-400" style="animation-delay: 150ms"></span>
-            <span class="h-2 w-2 animate-bounce rounded-full bg-slate-400" style="animation-delay: 300ms"></span>
-          </span>
-        </div>
+      <div class="flex items-center gap-1.5 px-1 py-2" data-typing-indicator aria-label="AI is typing">
+        <span class="h-2 w-2 animate-bounce rounded-full bg-slate-400" style="animation-delay: 0ms"></span>
+        <span class="h-2 w-2 animate-bounce rounded-full bg-slate-400" style="animation-delay: 150ms"></span>
+        <span class="h-2 w-2 animate-bounce rounded-full bg-slate-400" style="animation-delay: 300ms"></span>
       </div>
     `;
   }
 
-  function messageHtml(message, idx) {
-    const time = formatTime(message.at);
+  const COPY_ICON =
+    '<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h10" /></svg>';
+  const CHECK_ICON =
+    '<svg class="h-4 w-4 text-emerald-600" style="animation: copy-pop 0.18s ease-out" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>';
 
+  function copyButtonHtml(idx) {
+    return `
+      <button
+        type="button"
+        class="ai-copy-btn rounded-md p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+        data-copy-idx="${idx}"
+        aria-label="Copy message"
+        title="Copy"
+      >
+        ${COPY_ICON}
+      </button>`;
+  }
+
+  function messageHtml(message, idx) {
     if (message.role === 'user') {
       return `
         <div class="flex flex-col items-end">
-          <div class="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-teal-700 px-4 py-2.5 text-sm text-white shadow-xs sm:max-w-[75%]">${escapeHtml(message.content)}</div>
-          ${time ? `<span class="mt-1 text-[11px] text-slate-400">${escapeHtml(time)}</span>` : ''}
+          <div class="max-w-[80%] whitespace-pre-wrap break-words rounded-3xl bg-slate-100 px-4 py-2.5 text-[15px] leading-relaxed text-slate-900 sm:max-w-[70%]">${escapeHtml(message.content)}</div>
+          <div class="mt-0.5 flex items-center gap-1">${copyButtonHtml(idx)}</div>
         </div>
       `;
     }
 
-    const bubbleClass = message.error
-      ? 'border-rose-200 bg-rose-50 text-rose-900'
-      : 'border-slate-200 bg-white text-slate-800';
-
     return `
-      <div class="flex items-start gap-2.5">
-        <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-teal-700 text-[10px] font-bold text-white">AI</div>
-        <div class="min-w-0 max-w-[88%] sm:max-w-[82%]">
-          <div class="rounded-2xl rounded-tl-md border ${bubbleClass} px-4 py-2.5 shadow-xs">
-            <div class="whitespace-pre-wrap break-words text-sm">${escapeHtml(message.content)}</div>
-            ${message.result?.items?.length ? `<div class="mt-3">${buildResultCards(message.result, idx)}</div>` : ''}
-          </div>
-          ${time ? `<span class="mt-1 block text-[11px] text-slate-400">${escapeHtml(time)}</span>` : ''}
-        </div>
+      <div class="min-w-0">
+        <div class="whitespace-pre-wrap break-words text-[15px] leading-relaxed ${message.error ? 'text-rose-700' : 'text-slate-900'}">${escapeHtml(message.content)}</div>
+        ${message.result?.items?.length ? `<div class="mt-3 w-full rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">${buildResultCards(message.result, idx)}</div>` : ''}
+        ${message.error ? '' : `<div class="mt-1 flex items-center gap-1">${copyButtonHtml(idx)}</div>`}
       </div>
     `;
   }
@@ -315,9 +337,37 @@ export function renderAiAssistView(container, group) {
     input.focus();
   });
 
-  // Suggestion chips (welcome screen) and Reverse buttons (result cards)
-  // both live inside the thread, so handle their clicks via delegation.
+  // The example button inside the composer inserts a sample prompt for review.
+  container.querySelector('#ai-example-payments-btn')?.addEventListener('click', () => {
+    fillComposer(EXAMPLES.payments);
+  });
+
+  // Suggestion chips (welcome screen), Copy buttons, and Reverse buttons
+  // (result cards) all live inside the thread — handle clicks via delegation.
   thread.addEventListener('click', async (e) => {
+    const copyBtn = e.target.closest('.ai-copy-btn');
+    if (copyBtn) {
+      if (copyBtn.dataset.copied === 'true') return;
+      const message = messages[Number(copyBtn.dataset.copyIdx)];
+      if (message) {
+        try {
+          await navigator.clipboard.writeText(message.content);
+        } catch {
+          showToast('Could not copy message.', 'error');
+          return;
+        }
+        // No toast on success: morph the copy icon into a check mark for
+        // exactly 1 second, then morph back.
+        copyBtn.dataset.copied = 'true';
+        copyBtn.innerHTML = CHECK_ICON;
+        setTimeout(() => {
+          copyBtn.innerHTML = COPY_ICON;
+          delete copyBtn.dataset.copied;
+        }, 1000);
+      }
+      return;
+    }
+
     const chip = e.target.closest('[data-example]');
     if (chip) {
       const example = EXAMPLES[chip.dataset.example];

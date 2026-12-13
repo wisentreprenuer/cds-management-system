@@ -222,7 +222,7 @@ export async function renderMemberDetailView(container, group, membershipId) {
                   <thead class="bg-slate-50 font-semibold uppercase text-slate-600">
                     <tr>
                       ${canRecord && unpaidObligations.length > 0 ? '<th scope="col" class="ob-select-col hidden w-10 px-4 py-3">Select</th>' : ''}
-                      <th scope="col" class="px-4 py-3">Due</th>
+                      <th scope="col" class="max-md:w-[48%] px-4 py-3">Due</th>
                       <th scope="col" class="px-4 py-3">Status</th>
                     </tr>
                   </thead>
@@ -302,7 +302,7 @@ export async function renderMemberDetailView(container, group, membershipId) {
                 <table class="min-w-full divide-y divide-slate-200 text-left text-xs">
                   <thead class="bg-slate-50 font-semibold uppercase text-slate-600">
                     <tr>
-                      <th scope="col" class="px-4 py-3">Amount Paid</th>
+                      <th scope="col" class="max-md:w-[45%] px-4 py-3">Amount Paid</th>
                       <th scope="col" class="px-4 py-3">Reference</th>
                     </tr>
                   </thead>

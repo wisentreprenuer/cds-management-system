@@ -188,9 +188,9 @@ export async function renderPlatformView(container) {
             <table class="min-w-full divide-y divide-slate-200 text-left text-sm">
               <thead class="bg-slate-50 text-xs font-semibold uppercase text-slate-600">
                 <tr>
-                  <th scope="col" class="px-4 py-3">Group Name</th>
+                  <th scope="col" class="max-md:w-[42%] px-4 py-3">Group Name</th>
                   <th scope="col" class="px-4 py-3">Active Members</th>
-                  <th scope="col" class="px-4 py-3">Action</th>
+                  <th scope="col" class="max-md:w-[18%] px-4 py-3">Action</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-100 bg-white">

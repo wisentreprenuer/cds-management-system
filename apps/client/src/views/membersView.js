@@ -337,9 +337,9 @@ export async function renderMembersView(container, group) {
             <table class="min-w-full divide-y divide-slate-200 text-left text-sm">
               <thead class="bg-slate-50 text-xs font-semibold uppercase text-slate-600">
                 <tr>
-                  <th scope="col" class="px-4 py-3">Member</th>
+                  <th scope="col" class="max-md:w-[44%] px-4 py-3">Member</th>
                   <th scope="col" class="px-4 py-3">Status</th>
-                  <th scope="col" class="px-4 py-3">Action</th>
+                  <th scope="col" class="max-md:w-[18%] px-4 py-3">Action</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-100 bg-white">
@@ -426,9 +426,9 @@ export async function renderMembersView(container, group) {
               <table class="min-w-full divide-y divide-slate-200 text-left text-sm">
                 <thead class="bg-slate-50 text-xs font-semibold uppercase text-slate-600">
                   <tr>
-                    <th scope="col" class="px-4 py-3">Member</th>
+                    <th scope="col" class="max-md:w-[42%] px-4 py-3">Member</th>
                     <th scope="col" class="px-4 py-3">Passing-Out Date</th>
-                    <th scope="col" class="px-4 py-3">Action</th>
+                    <th scope="col" class="max-md:w-[18%] px-4 py-3">Action</th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100 bg-white">
