@@ -56,8 +56,7 @@ router.post(
     'vice_president',
     'secretary',
     'treasurer',
-    'payment_recorder',
-    'viewer'
+    'payment_recorder'
   ),
   transferLeadershipController
 );
@@ -100,8 +99,7 @@ router.post(
     'vice_president',
     'secretary',
     'treasurer',
-    'payment_recorder',
-    'viewer'
+    'payment_recorder'
   ),
   transferGroupAdminController
 );

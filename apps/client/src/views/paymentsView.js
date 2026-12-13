@@ -4,10 +4,10 @@ import {
   formatDate,
   formatMonthLabel,
   formatNaira,
-  formatPaymentMethod,
   statusBadge,
 } from '../utils/format.js';
 import { renderEmpty, renderError, renderLoading, showToast } from '../components/ui.js';
+import { CLICKABLE_ROW_CLASS, attachRowNavigation } from '../utils/rowNav.js';
 
 export async function renderPaymentsView(container, group) {
   const canRecord = ['treasurer', 'payment_recorder'].includes(group.role);
@@ -24,16 +24,6 @@ export async function renderPaymentsView(container, group) {
           <h2 class="text-xl font-bold text-slate-900">Payment Management</h2>
           <p class="text-xs text-slate-600">Record full payments for monthly or custom dues.</p>
         </div>
-        ${
-          canRecord
-            ? `<a href="#/ai-assist" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors">
-                <svg class="h-4 w-4 text-teal-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                  <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
-                </svg>
-                AI Assist
-              </a>`
-            : ''
-        }
       </div>
 
       ${
@@ -613,23 +603,22 @@ export async function renderPaymentsView(container, group) {
                 <tr>
                   <th scope="col" class="px-4 py-3">Member</th>
                   <th scope="col" class="px-4 py-3">Amount Paid</th>
-                  <th scope="col" class="px-4 py-3">Method</th>
                   <th scope="col" class="px-4 py-3">Date</th>
-                  <th scope="col" class="px-4 py-3">Action</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-100 bg-white">
                 ${payments
                   .map(
                     (p) => `
-                  <tr>
+                  <tr
+                    tabindex="0"
+                    data-href="#/payments/${escapeHtml(p.id)}"
+                    aria-label="View payment from ${escapeHtml(p.stateCode)}"
+                    class="${CLICKABLE_ROW_CLASS}"
+                  >
                     <td class="px-4 py-3"><span class="font-semibold text-slate-900">${escapeHtml(p.stateCode)}</span><br><span class="text-xs text-slate-500">${escapeHtml(p.fullName)}</span></td>
                     <td class="px-4 py-3 font-semibold text-emerald-700">${escapeHtml(formatNaira(p.amountReceived))}</td>
-                    <td class="px-4 py-3 text-slate-600">${escapeHtml(formatPaymentMethod(p.paymentMethod))}</td>
                     <td class="px-4 py-3 text-slate-500">${escapeHtml(formatDate(p.receivedAt))}</td>
-                    <td class="px-4 py-3 whitespace-nowrap">
-                      <button type="button" data-view-pay-id="${escapeHtml(p.id)}" class="view-pay-detail-btn inline-flex items-center rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-800 hover:bg-teal-100">View</button>
-                    </td>
                   </tr>
                 `
                   )
@@ -647,15 +636,7 @@ export async function renderPaymentsView(container, group) {
         </div>
       `;
 
-      historyContainer.querySelectorAll('.view-pay-detail-btn').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          btn.disabled = true;
-          btn.classList.remove('bg-teal-50', 'text-teal-800');
-          btn.classList.add('bg-teal-700', 'text-white');
-          btn.textContent = 'Opening...';
-          window.location.hash = `#/payments/${btn.dataset.viewPayId}`;
-        });
-      });
+      attachRowNavigation(historyContainer);
 
       const prevBtn = historyContainer.querySelector('#pay-prev-btn');
       const nextBtn = historyContainer.querySelector('#pay-next-btn');

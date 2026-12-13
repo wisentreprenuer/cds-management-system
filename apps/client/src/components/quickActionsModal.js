@@ -56,9 +56,7 @@ function createModalDialog(id, titleText, bodyHtml) {
 
 export function openQuickActionsSheet(group, onActionSuccess) {
   const canRecord = ['treasurer', 'payment_recorder'].includes(group.role);
-  const canManage = ['admin', 'president', 'vice_president', 'secretary'].includes(
-    group.role
-  );
+  const canManage = ['admin', 'president', 'vice_president', 'secretary'].includes(group.role);
 
   document.getElementById('quick-actions-sheet')?.remove();
   const dialog = document.createElement('dialog');
@@ -95,20 +93,6 @@ export function openQuickActionsSheet(group, onActionSuccess) {
             </span>
             <span class="text-sm font-semibold text-slate-900">Record Payment</span>
             <span class="text-xs text-slate-600">Log cash or transfer</span>
-          </button>
-        `
-            : ''
-        }
-
-        ${
-          canRecord || canManage
-            ? `
-          <button type="button" data-action="ai-assist" class="quick-action-card flex flex-col items-start gap-1.5 rounded-xl border border-slate-200 bg-slate-50 p-4 text-left hover:bg-slate-100 transition-colors">
-            <span class="rounded-lg bg-slate-800 p-2 text-white">
-              <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
-            </span>
-            <span class="text-sm font-semibold text-slate-900">AI Assist</span>
-            <span class="text-xs text-slate-600">Prompt bulk tasks</span>
           </button>
         `
             : ''
@@ -219,10 +203,6 @@ export function openQuickActionsSheet(group, onActionSuccess) {
   dialog.querySelector('[data-action="create-custom-due"]')?.addEventListener('click', () => {
     dialog.close();
     openQuickCustomDueModal(group, onActionSuccess);
-  });
-  dialog.querySelector('[data-action="ai-assist"]')?.addEventListener('click', () => {
-    dialog.close();
-    window.location.hash = '#/ai-assist';
   });
   dialog.querySelector('[data-action="reports"]')?.addEventListener('click', () => {
     dialog.close();

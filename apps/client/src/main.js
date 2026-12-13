@@ -240,8 +240,6 @@ const NAV_ICONS = {
     '<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 17.5v-11"/>',
   payments:
     '<rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" x2="22" y1="10" y2="10"/>',
-  aiAssist:
-    '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/>',
   reports:
     '<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>',
   governance:
@@ -257,25 +255,21 @@ function renderNavIcon(iconKey) {
   return `<svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 }
 
+const AI_ASSIST_ROLES = [
+  'admin',
+  'president',
+  'vice_president',
+  'secretary',
+  'treasurer',
+  'payment_recorder',
+];
+
 const NAV_ITEMS = [
   { route: '#/dashboard', label: 'Dashboard', icon: 'dashboard' },
   { route: '#/members', label: 'Members', icon: 'members' },
   { route: '#/monthly-dues', label: 'Monthly Dues', icon: 'monthlyDues' },
   { route: '#/custom-dues', label: 'Custom Dues', icon: 'customDues' },
   { route: '#/payments', label: 'Payments', icon: 'payments' },
-  {
-    route: '#/ai-assist',
-    label: 'AI Assist',
-    icon: 'aiAssist',
-    roles: [
-      'admin',
-      'president',
-      'vice_president',
-      'secretary',
-      'treasurer',
-      'payment_recorder',
-    ],
-  },
   { route: '#/reports', label: 'Reports', icon: 'reports' },
   { route: '#/governance', label: 'Leadership & Admin', icon: 'governance' },
   { route: '#/platform', label: 'Platform Admin', icon: 'platform', platformAdminOnly: true },
@@ -293,7 +287,13 @@ function getRoute() {
   ) {
     return '#/set-password';
   }
-  if (!hash || hash === '#' || hash === '#/' || hash.startsWith('#access_token=') || hash.startsWith('#error=')) {
+  if (
+    !hash ||
+    hash === '#' ||
+    hash === '#/' ||
+    hash.startsWith('#access_token=') ||
+    hash.startsWith('#error=')
+  ) {
     return authState.user ? '#/dashboard' : '#/';
   }
   return hash.split('?')[0];
@@ -315,18 +315,22 @@ function renderShell(route, group) {
 
   const userName = authState.profile?.fullName || authState.user?.email || 'Administrator';
   const userEmail = authState.user?.email || '';
+  const isReadOnly = group?.role === 'viewer';
   const userRole = group?.role
-    ? group.role.replace(/_/g, ' ')
+    ? isReadOnly
+      ? 'viewer (read-only)'
+      : group.role.replace(/_/g, ' ')
     : authState.profile?.isPlatformAdmin
       ? 'Platform Admin'
       : 'Member';
   const userGroup = group?.groupName || 'No active group';
-  const initials = userName
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0].toUpperCase())
-    .join('') || 'U';
+  const initials =
+    userName
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0].toUpperCase())
+      .join('') || 'U';
 
   app.innerHTML = `
     <div class="min-h-screen bg-slate-50 lg:flex">
@@ -483,6 +487,17 @@ function renderShell(route, group) {
           </nav>
         </header>
 
+        ${
+          isReadOnly
+            ? `
+        <div role="status" class="border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900 lg:px-8">
+          <span class="font-semibold">Read-only access.</span>
+          You can view this group's members, dues, and payments, but you cannot make changes. An admin can revoke this access from Leadership &amp; Admin.
+        </div>
+        `
+            : ''
+        }
+
         <main id="view-content" class="mx-auto max-w-7xl p-4 pb-24 sm:p-6 sm:pb-24 lg:p-8 lg:pb-8"></main>
       </div>
 
@@ -502,6 +517,10 @@ function renderShell(route, group) {
             </a>
 
             <div class="flex justify-center">
+              ${
+                isReadOnly
+                  ? ''
+                  : `
               <button
                 id="mobile-fab-btn"
                 type="button"
@@ -511,7 +530,8 @@ function renderShell(route, group) {
                 <svg class="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14M5 12h14" />
                 </svg>
-              </button>
+              </button>`
+              }
             </div>
 
             <a href="#/monthly-dues" class="flex flex-col items-center gap-0.5 py-1 text-[11px] font-medium ${route === '#/monthly-dues' || route === '#/custom-dues' ? 'text-teal-700 font-semibold' : 'text-slate-500'}">
@@ -525,6 +545,29 @@ function renderShell(route, group) {
             </a>
           </div>
         </nav>
+      `
+          : ''
+      }
+
+      ${
+        group && AI_ASSIST_ROLES.includes(group.role) && route !== '#/ai-assist'
+          ? `
+        <a
+          id="floating-ai-chat"
+          href="#/ai-assist"
+          aria-label="Open AI Assist chat"
+          title="Open AI Assist chat"
+          class="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 z-40 inline-flex h-9 w-9 items-center justify-center rounded-full bg-teal-700 text-white shadow-xl ring-4 ring-white/80 transition-transform hover:bg-teal-800 active:scale-95 lg:bottom-6 lg:right-6"
+        >
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 6V2H8"/>
+            <path d="m8 18-4 4V8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2Z"/>
+            <path d="M2 12h2"/>
+            <path d="M9 11v2"/>
+            <path d="M15 11v2"/>
+            <path d="M20 12h2"/>
+          </svg>
+        </a>
       `
           : ''
       }
@@ -588,7 +631,10 @@ function renderShell(route, group) {
       closeProfilePopover();
       const hidden = mobileNav.classList.toggle('hidden');
       mobileBtn.setAttribute('aria-expanded', String(!hidden));
-      mobileBtn.setAttribute('aria-label', hidden ? 'Open navigation menu' : 'Close navigation menu');
+      mobileBtn.setAttribute(
+        'aria-label',
+        hidden ? 'Open navigation menu' : 'Close navigation menu'
+      );
       mobileIconOpen?.classList.toggle('hidden', !hidden);
       mobileIconClose?.classList.toggle('hidden', hidden);
     });
@@ -633,7 +679,10 @@ function renderShell(route, group) {
     sidebarGroupWrap?.classList.toggle('hidden', nextCollapsed);
 
     sidebarCollapseBtn.setAttribute('aria-expanded', String(!nextCollapsed));
-    sidebarCollapseBtn.setAttribute('aria-label', nextCollapsed ? 'Expand sidebar' : 'Collapse sidebar');
+    sidebarCollapseBtn.setAttribute(
+      'aria-label',
+      nextCollapsed ? 'Expand sidebar' : 'Collapse sidebar'
+    );
     sidebarCollapseBtn.setAttribute('title', nextCollapsed ? 'Expand sidebar' : 'Collapse sidebar');
     sidebarIconCollapse?.classList.toggle('hidden', nextCollapsed);
     sidebarIconExpand?.classList.toggle('hidden', !nextCollapsed);
@@ -782,16 +831,7 @@ async function renderApp() {
       window.location.hash = '#/ai-assist';
       break;
     case '#/ai-assist':
-      if (
-        ![
-          'admin',
-          'president',
-          'vice_president',
-          'secretary',
-          'treasurer',
-          'payment_recorder',
-        ].includes(group.role)
-      ) {
+      if (!AI_ASSIST_ROLES.includes(group.role)) {
         window.location.hash = '#/dashboard';
         return;
       }

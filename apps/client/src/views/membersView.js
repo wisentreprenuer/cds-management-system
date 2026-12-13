@@ -9,11 +9,10 @@ import {
   statusBadge,
 } from '../utils/format.js';
 import { renderEmpty, renderError, renderLoading, showToast } from '../components/ui.js';
+import { CLICKABLE_ROW_CLASS, attachRowNavigation } from '../utils/rowNav.js';
 
 export async function renderMembersView(container, group) {
-  const canEdit = ['admin', 'president', 'vice_president', 'secretary'].includes(
-    group.role
-  );
+  const canEdit = ['admin', 'president', 'vice_president', 'secretary'].includes(group.role);
   const canClear = group.role === 'treasurer';
   const state = {
     tab: 'all',
@@ -34,12 +33,6 @@ export async function renderMembersView(container, group) {
         ${
           canEdit
             ? `<div class="flex flex-wrap items-center gap-2">
-                <a href="#/ai-assist" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors">
-                  <svg class="h-4 w-4 text-teal-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
-                  </svg>
-                  AI Assist
-                </a>
                 <button id="toggle-register-btn" type="button" class="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800">+ Register Member</button>
               </div>`
             : ''
@@ -103,7 +96,7 @@ export async function renderMembersView(container, group) {
             <div>
               <label for="member-status" class="block text-xs font-medium text-slate-600">Status</label>
               <select id="member-status" class="mt-1 block rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
-                <option value="">All statuses</option>
+                <option value="">All</option>
                 <option value="active">Active</option>
                 <option value="completed">Passed Out</option>
                 <option value="cleared">Cleared</option>
@@ -302,25 +295,20 @@ export async function renderMembersView(container, group) {
                 <tr>
                   <th scope="col" class="px-4 py-3">Member</th>
                   <th scope="col" class="px-4 py-3">Status</th>
-                  <th scope="col" class="px-4 py-3">Action</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-100 bg-white">
                 ${members
                   .map(
                     (m) => `
-                  <tr>
+                  <tr
+                    tabindex="0"
+                    data-href="#/members/${escapeHtml(m.id)}"
+                    aria-label="View ${escapeHtml(m.members.state_code)} details"
+                    class="${CLICKABLE_ROW_CLASS}"
+                  >
                     <td class="px-4 py-3 whitespace-nowrap"><span class="font-semibold text-slate-900">${escapeHtml(m.members.state_code)}</span><br><span class="text-xs text-slate-500">${escapeHtml(m.members.full_name || '—')}</span></td>
                     <td class="px-4 py-3 whitespace-nowrap">${statusBadge(m.status)}</td>
-                    <td class="px-4 py-3 whitespace-nowrap">
-                      <button
-                        type="button"
-                        data-membership-id="${escapeHtml(m.id)}"
-                        class="view-member-btn inline-flex items-center rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 active:scale-95 transition"
-                      >
-                        View
-                      </button>
-                    </td>
                   </tr>
                 `
                   )
@@ -338,15 +326,7 @@ export async function renderMembersView(container, group) {
         </div>
       `;
 
-      tableContainer.querySelectorAll('.view-member-btn').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          btn.disabled = true;
-          btn.classList.remove('bg-teal-50', 'text-teal-800');
-          btn.classList.add('bg-teal-700', 'text-white');
-          btn.textContent = 'Opening...';
-          window.location.hash = `#/members/${btn.dataset.membershipId}`;
-        });
-      });
+      attachRowNavigation(tableContainer);
 
       const prevBtn = tableContainer.querySelector('#members-prev-btn');
       const nextBtn = tableContainer.querySelector('#members-next-btn');
@@ -412,7 +392,12 @@ export async function renderMembersView(container, group) {
                   ${members
                     .map(
                       (m) => `
-                    <tr>
+                    <tr
+                      tabindex="0"
+                      data-href="#/members/${escapeHtml(m.id)}"
+                      aria-label="View ${escapeHtml(m.stateCode)} details"
+                      class="${CLICKABLE_ROW_CLASS}"
+                    >
                       <td class="px-4 py-3 whitespace-nowrap"><span class="font-semibold text-slate-900">${escapeHtml(m.stateCode)}</span><br><span class="text-xs text-slate-500">${escapeHtml(m.fullName || '—')}</span></td>
                       <td class="px-4 py-3 text-slate-600 whitespace-nowrap">${escapeHtml(formatDate(m.serviceEndDate))}</td>
                       <td class="px-4 py-3 whitespace-nowrap">
@@ -431,14 +416,14 @@ export async function renderMembersView(container, group) {
                         }
                       </td>
                       <td class="px-4 py-3 whitespace-nowrap flex items-center gap-2">
-                        <a href="#/members/${escapeHtml(m.id)}" class="rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-800 hover:bg-teal-100">View</a>
                         ${(() => {
                           if (!canClear || m.isCleared) return '';
                           const currentMonth = new Date().toISOString().slice(0, 7);
                           const passOutMonth = m.serviceEndDate
                             ? String(m.serviceEndDate).slice(0, 7)
                             : '';
-                          const reachedMonth = Boolean(passOutMonth) && currentMonth >= passOutMonth;
+                          const reachedMonth =
+                            Boolean(passOutMonth) && currentMonth >= passOutMonth;
                           const reason = !reachedMonth
                             ? 'Cannot clear before passing-out month'
                             : Number(m.outstandingBalance) > 0
@@ -457,6 +442,8 @@ export async function renderMembersView(container, group) {
           </div>
         </div>
       `;
+
+      attachRowNavigation(clearanceContainer);
 
       clearanceContainer.querySelectorAll('.clear-member-row-btn').forEach((btn) => {
         if (btn.disabled) return;

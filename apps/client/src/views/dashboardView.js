@@ -1,6 +1,7 @@
 import { api } from '../api/client.js';
-import { escapeHtml, formatMonthLabel, formatNaira, formatPaymentMethod } from '../utils/format.js';
+import { escapeHtml, formatMonthLabel, formatNaira } from '../utils/format.js';
 import { renderEmpty, renderError, renderKpiCard, renderLoading } from '../components/ui.js';
+import { CLICKABLE_ROW_CLASS, attachRowNavigation } from '../utils/rowNav.js';
 
 export async function renderDashboardView(container, group) {
   const canRecordPayment = ['treasurer', 'payment_recorder'].includes(group.role);
@@ -66,27 +67,20 @@ export async function renderDashboardView(container, group) {
                       <tr>
                         <th scope="col" class="px-4 py-3">Member</th>
                         <th scope="col" class="px-4 py-3">Amount</th>
-                        <th scope="col" class="px-4 py-3">Method</th>
-                        <th scope="col" class="px-4 py-3">Action</th>
                       </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100 bg-white">
                       ${data.recentPayments
                         .map(
                           (p) => `
-                        <tr>
+                        <tr
+                          tabindex="0"
+                          data-href="#/payments/${escapeHtml(p.id)}"
+                          aria-label="View payment from ${escapeHtml(p.stateCode)}"
+                          class="${CLICKABLE_ROW_CLASS}"
+                        >
                           <td class="px-4 py-3 whitespace-nowrap"><span class="font-semibold text-slate-900">${escapeHtml(p.stateCode)}</span><br><span class="text-xs text-slate-500">${escapeHtml(p.fullName || '—')}</span></td>
                           <td class="px-4 py-3 font-semibold text-emerald-700 whitespace-nowrap">${escapeHtml(formatNaira(p.amountReceived))}</td>
-                          <td class="px-4 py-3 text-slate-600 whitespace-nowrap">${escapeHtml(formatPaymentMethod(p.paymentMethod))}</td>
-                          <td class="px-4 py-3 whitespace-nowrap">
-                            <button
-                              type="button"
-                              data-payment-id="${escapeHtml(p.id)}"
-                              class="view-payment-btn inline-flex items-center rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 active:scale-95 transition"
-                            >
-                              View
-                            </button>
-                          </td>
                         </tr>
                       `
                         )
@@ -107,15 +101,7 @@ export async function renderDashboardView(container, group) {
         loadDashboard();
       });
 
-      container.querySelectorAll('.view-payment-btn').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          btn.disabled = true;
-          btn.classList.remove('bg-teal-50', 'text-teal-800');
-          btn.classList.add('bg-teal-700', 'text-white');
-          btn.textContent = 'Opening...';
-          window.location.hash = `#/payments/${btn.dataset.paymentId}`;
-        });
-      });
+      attachRowNavigation(container);
     } catch (error) {
       container.innerHTML = renderError(error.message);
     }

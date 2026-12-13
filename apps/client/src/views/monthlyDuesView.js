@@ -1,5 +1,5 @@
 import { api } from '../api/client.js';
-import { escapeHtml, formatDate, formatNaira, formatNetDue, statusBadge } from '../utils/format.js';
+import { escapeHtml, formatDate, formatNaira, statusBadge } from '../utils/format.js';
 import {
   renderEmpty,
   renderError,
@@ -28,12 +28,6 @@ export async function renderMonthlyDuesView(container, group) {
         ${
           canRecord
             ? `<div class="flex flex-wrap items-center gap-2">
-                <a href="#/ai-assist" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors">
-                  <svg class="h-4 w-4 text-teal-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
-                  </svg>
-                  AI Assist
-                </a>
                 <a href="#/payments" class="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 transition-colors">Record a payment</a>
               </div>`
             : ''
@@ -48,7 +42,7 @@ export async function renderMonthlyDuesView(container, group) {
         <div class="w-full sm:w-auto">
           <label for="monthly-status" class="block text-xs font-medium text-slate-600">Payment Status</label>
           <select id="monthly-status" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
-            <option value="">All statuses</option>
+            <option value="">All</option>
             <option value="paid">Paid</option>
             <option value="unpaid">Unpaid</option>
             <option value="waived">Waived</option>
@@ -108,10 +102,8 @@ export async function renderMonthlyDuesView(container, group) {
                       <thead class="bg-slate-50 text-xs font-semibold uppercase text-slate-600">
                         <tr>
                           <th scope="col" class="px-4 py-3">Member</th>
-                          <th scope="col" class="px-4 py-3">Amount Due</th>
                           <th scope="col" class="px-4 py-3">Paid</th>
                           <th scope="col" class="px-4 py-3">Outstanding</th>
-                          <th scope="col" class="px-4 py-3">Status</th>
                         </tr>
                       </thead>
                       <tbody class="divide-y divide-slate-100 bg-white">
@@ -119,11 +111,13 @@ export async function renderMonthlyDuesView(container, group) {
                           .map(
                             (m) => `
                           <tr>
-                            <td class="px-4 py-3 whitespace-nowrap"><span class="font-semibold text-slate-900">${escapeHtml(m.stateCode)}</span><br><span class="text-xs text-slate-500">${escapeHtml(m.fullName || '—')}</span></td>
-                            <td class="px-4 py-3">${escapeHtml(formatNetDue(m.amountDue, m.amountWaived))}</td>
+                            <td class="px-4 py-3 whitespace-nowrap">
+                              <span class="font-semibold text-slate-900">${escapeHtml(m.stateCode)}</span><br>
+                              <span class="text-xs text-slate-500">${escapeHtml(m.fullName || '—')}</span>
+                              <div class="mt-1">${statusBadge(m.status, { compact: true })}</div>
+                            </td>
                             <td class="px-4 py-3 text-emerald-700">${escapeHtml(formatNaira(m.amountPaid))}</td>
                             <td class="px-4 py-3 font-semibold">${escapeHtml(formatNaira(m.outstandingBalance))}</td>
-                            <td class="px-4 py-3">${statusBadge(m.status)}</td>
                           </tr>
                         `
                           )

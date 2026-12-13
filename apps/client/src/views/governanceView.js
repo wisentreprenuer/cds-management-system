@@ -230,8 +230,10 @@ export async function renderGovernanceView(container, group) {
               <tbody class="divide-y divide-slate-100 bg-white">
                 ${unifiedRows
                   .map((row) => {
+                    const transferableRole = row.roles.find((r) => r.role !== 'viewer');
                     const showTransfer =
-                      canTransferRow(row) && (row.kind === 'assignment' || row.roles.length > 0);
+                      canTransferRow(row) &&
+                      (row.kind === 'assignment' || Boolean(transferableRole));
                     const showFixEmail =
                       isPlatformAdmin && (row.roles.length > 0 || Boolean(row.email));
                     return `
@@ -244,7 +246,7 @@ export async function renderGovernanceView(container, group) {
                             ? row.roles
                                 .map(
                                   (r) =>
-                                    `<span class="inline-flex items-center gap-1 rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-800">${escapeHtml(r.role)}${
+                                    `<span class="inline-flex items-center gap-1 rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-800">${escapeHtml(r.role)}${r.role === 'viewer' ? ' (read-only)' : ''}${
                                       canManage && canRevokeRole(r.role)
                                         ? `<button type="button" data-admin-id="${escapeHtml(r.id)}" aria-label="Revoke ${escapeHtml(r.role)} role" title="Revoke role" class="revoke-admin-btn ml-0.5 text-rose-700 hover:text-rose-900">&times;</button>`
                                         : ''
@@ -266,7 +268,7 @@ export async function renderGovernanceView(container, group) {
                             showTransfer
                               ? row.kind === 'assignment'
                                 ? `<button type="button" data-lead-id="${escapeHtml(row.assignment.id)}" class="transfer-lead-btn text-xs font-semibold text-teal-700 hover:text-teal-800">Transfer</button>`
-                                : `<button type="button" data-admin-id="${escapeHtml(row.roles[0].id)}" data-role="${escapeHtml(row.roles[0].role)}" class="transfer-admin-btn text-xs font-semibold text-teal-700 hover:text-teal-800">Transfer ${escapeHtml(row.roles[0].role)}</button>`
+                                : `<button type="button" data-admin-id="${escapeHtml(transferableRole.id)}" data-role="${escapeHtml(transferableRole.role)}" class="transfer-admin-btn text-xs font-semibold text-teal-700 hover:text-teal-800">Transfer ${escapeHtml(transferableRole.role)}</button>`
                               : ''
                           }
                           ${
@@ -299,7 +301,7 @@ export async function renderGovernanceView(container, group) {
       leadershipBox.querySelectorAll('.transfer-admin-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
           const row = unifiedRows.find((r) => r.adminId === btn.dataset.adminId);
-          if (row) openRoleTransferDialog(row);
+          if (row) openRoleTransferDialog(row, btn.dataset.adminId);
         });
       });
 
@@ -754,20 +756,30 @@ export async function renderGovernanceView(container, group) {
       return;
     }
 
-    // The current user handed over their own role, so they no longer have access to this group.
+    // The current user handed over their own role or position. Their access is
+    // downgraded to read-only (viewer), so reload the shell to drop admin controls.
     await refreshAdminContext({ force: true });
-    if (!authState.groups.some((g) => g.groupId === group.groupId)) {
+    const updatedGroup = authState.groups.find((g) => g.groupId === group.groupId);
+    if (!updatedGroup) {
       window.location.hash = '#/dashboard';
+      window.location.reload();
+      return;
+    }
+    if (updatedGroup.role !== group.role) {
       window.location.reload();
     }
   }
 
-  async function openRoleTransferDialog(row) {
+  async function openRoleTransferDialog(row, adminId) {
     if (!activeGroupMembers.length) {
       await populateActiveMemberSelects();
     }
 
-    const role = row.roles[0];
+    // Read-only access is never transferable; prefer the exact role behind the
+    // clicked button, then the member's first non-viewer role.
+    const role =
+      row.roles.find((r) => r.id === adminId) ||
+      row.roles.find((r) => r.role !== 'viewer');
     if (!role) return;
 
     document.getElementById('transfer-role-dialog')?.remove();
@@ -791,7 +803,7 @@ export async function renderGovernanceView(container, group) {
 
       <form id="transfer-role-form" class="mt-4 space-y-4">
         <p class="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
-          Transferring hands the "${escapeHtml(role.role)}" role over to the selected member. The current holder loses this role immediately.
+          Transferring hands the "${escapeHtml(role.role)}" role over to the selected member. The current holder loses this role immediately but keeps read-only access until an admin revokes it.
         </p>
 
         <div>
@@ -895,7 +907,7 @@ export async function renderGovernanceView(container, group) {
 
       <form id="transfer-leadership-form" class="mt-4 space-y-4">
         <p class="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
-          Transferring takes effect today. It ends the current holder's tenure, transfers any active administrative role(s) they hold to the new holder, and keeps all dues already waived up to today waived.
+          Transferring takes effect today. It ends the current holder's tenure, transfers any active administrative role(s) they hold to the new holder, and keeps all dues already waived up to today waived. The outgoing holder keeps read-only access until an admin revokes it.
         </p>
 
         <div>

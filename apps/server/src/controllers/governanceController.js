@@ -202,9 +202,15 @@ export async function transferLeadershipController(req, res, next) {
 
     return res.status(200).json({
       status: 'success',
-      message: result.inviteSent
-        ? `Position transferred to ${result.targetMember.fullName || result.targetMember.stateCode}. An invite link was sent to set their own password.`
-        : `Position transferred to ${result.targetMember.fullName || result.targetMember.stateCode}.`,
+      message: [
+        `Position transferred to ${result.targetMember.fullName || result.targetMember.stateCode}.`,
+        result.inviteSent ? 'An invite link was sent to set their own password.' : '',
+        result.readOnlyAccess
+          ? 'The previous holder now has read-only access until it is revoked.'
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' '),
       data: result,
     });
   } catch (error) {
@@ -244,9 +250,15 @@ export async function transferGroupAdminController(req, res, next) {
 
     return res.status(200).json({
       status: 'success',
-      message: result.inviteSent
-        ? `Role "${result.transferredRole}" transferred to ${result.targetMember.fullName || result.targetMember.stateCode}. An invite link was sent to set their own password.`
-        : `Role "${result.transferredRole}" transferred to ${result.targetMember.fullName || result.targetMember.stateCode}.`,
+      message: [
+        `Role "${result.transferredRole}" transferred to ${result.targetMember.fullName || result.targetMember.stateCode}.`,
+        result.inviteSent ? 'An invite link was sent to set their own password.' : '',
+        result.readOnlyAccess
+          ? 'The previous holder now has read-only access until it is revoked.'
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' '),
       data: result,
     });
   } catch (error) {

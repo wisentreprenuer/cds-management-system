@@ -1,0 +1,14 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "supabase": {
+        "type": "remote",
+        "url": "https://mcp.supabase.com/mcp?project_ref=znqjogkiyiahbbnzybln&read_only=true&features=database,debugging,docs"
+      }
+    }
+  },
+  "permissions": [
+    { "action": "supabase_apply_migration", "resource": "*", "effect": "deny" }
+  ]
+}

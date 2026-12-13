@@ -544,6 +544,59 @@ async function revokeAdminRoleDirect({ adminId, actorId }) {
   if (error) throw error;
 }
 
+// After a transfer, the outgoing holder keeps read-only access to the group
+// (role "viewer") until an admin revokes it from Leadership & Admin.
+// Skipped if the membership is inactive, if they already have an active role,
+// or if they already hold a viewer grant.
+async function grantReadOnlyAccessAfterTransfer({ groupId, membershipId, actorId }) {
+  const { data: membership, error: membershipError } = await supabase
+    .from('memberships')
+    .select('id, status')
+    .eq('id', membershipId)
+    .eq('cds_group_id', groupId)
+    .maybeSingle();
+
+  if (membershipError) throw membershipError;
+  if (!membership || membership.status !== 'active') return null;
+
+  const { data: activeRoles, error: activeRolesError } = await supabase
+    .from('cds_group_admins')
+    .select('id, role')
+    .eq('membership_id', membershipId)
+    .is('revoked_at', null);
+
+  if (activeRolesError) throw activeRolesError;
+
+  const existingViewer = (activeRoles || []).find((row) => row.role === 'viewer');
+  if (existingViewer) return existingViewer;
+
+  // Never create a second concurrent role; a viewer grant must replace the
+  // role that was just handed over, not stack on top of another one.
+  if ((activeRoles || []).length > 0) return null;
+
+  const { data: viewer, error: viewerError } = await supabase
+    .from('cds_group_admins')
+    .insert({
+      membership_id: membershipId,
+      role: 'viewer',
+      granted_by: actorId,
+    })
+    .select('id, role')
+    .single();
+
+  if (viewerError) throw viewerError;
+  return viewer;
+}
+
+async function tryGrantReadOnlyAccessAfterTransfer({ groupId, membershipId, actorId }) {
+  try {
+    return await grantReadOnlyAccessAfterTransfer({ groupId, membershipId, actorId });
+  } catch (error) {
+    console.error('Failed to grant read-only access after transfer:', error.message);
+    return null;
+  }
+}
+
 export async function transferLeadershipPosition({
   groupId,
   assignmentId,
@@ -640,7 +693,9 @@ export async function transferLeadershipPosition({
 
   if (outgoingAdminsError) throw outgoingAdminsError;
 
-  const rolesToTransfer = outgoingAdmins || [];
+  // Read-only (viewer) access is never handed to the incoming holder; the
+  // outgoing holder simply keeps it (see grantReadOnlyAccessAfterTransfer).
+  const rolesToTransfer = (outgoingAdmins || []).filter((row) => row.role !== 'viewer');
 
   // If the outgoing holder has admin role(s) to transfer, ensure target doesn't already hold a role and has a login/email before mutating anything.
   if (rolesToTransfer.length > 0) {
@@ -766,6 +821,16 @@ export async function transferLeadershipPosition({
     transferredRoles.push(adminRow.role);
   }
 
+  // Keep the outgoing holder read-only in this group until an admin revokes
+  // it. GrantReadOnlyAccessAfterTransfer is a no-op if the outgoing holder
+  // already holds another active role, so a position-only holder (no system
+  // role to hand over) ends up view-only here as well.
+  const readOnlyAccess = await tryGrantReadOnlyAccessAfterTransfer({
+    groupId,
+    membershipId: existing.membership_id,
+    actorId,
+  });
+
   const { error: auditError } = await supabase.from('audit_logs').insert({
     cds_group_id: groupId,
     actor_id: actorId,
@@ -786,6 +851,7 @@ export async function transferLeadershipPosition({
       starts_on: incomingStartsOn,
       monthly_dues_exempt: Boolean(existing.monthly_dues_exempt),
       transferred_roles: transferredRoles,
+      outgoing_read_only_access_id: readOnlyAccess?.id ?? null,
     },
   });
 
@@ -797,6 +863,7 @@ export async function transferLeadershipPosition({
     previousAssignmentId: assignmentId,
     newAssignment,
     transferredRoles,
+    readOnlyAccess,
     inviteSent,
     targetMember: {
       membershipId: targetMembershipId,
@@ -848,6 +915,14 @@ export async function transferGroupAdminRole({
 
   if (existing.revoked_at !== null) {
     const err = new Error('Only an active role can be transferred.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  if (existing.role === 'viewer') {
+    const err = new Error(
+      'Read-only access cannot be transferred. It can only be revoked from Leadership & Admin.'
+    );
     err.statusCode = 400;
     throw err;
   }
@@ -941,6 +1016,13 @@ export async function transferGroupAdminRole({
     throw revokeError;
   }
 
+  // Keep the outgoing holder read-only in this group until an admin revokes it.
+  const readOnlyAccess = await tryGrantReadOnlyAccessAfterTransfer({
+    groupId,
+    membershipId: existing.membership_id,
+    actorId,
+  });
+
   const { error: auditError } = await supabase.from('audit_logs').insert({
     cds_group_id: groupId,
     actor_id: actorId,
@@ -956,6 +1038,7 @@ export async function transferGroupAdminRole({
       new_admin_id: granted.id,
       to_membership_id: targetMembershipId,
       role: existing.role,
+      outgoing_read_only_access_id: readOnlyAccess?.id ?? null,
     },
   });
 
@@ -967,6 +1050,7 @@ export async function transferGroupAdminRole({
     previousAdminId: adminId,
     newAdmin: granted,
     transferredRole: existing.role,
+    readOnlyAccess,
     inviteSent: Boolean(granted?.inviteSent),
     targetMember: {
       membershipId: targetMembershipId,

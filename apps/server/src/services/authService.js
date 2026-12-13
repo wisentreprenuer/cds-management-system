@@ -11,6 +11,23 @@ function isConfiguredPlatformAdminEmail(email) {
   return allowed.includes(email.trim().toLowerCase());
 }
 
+const ROLE_PRIORITY = [
+  'admin',
+  'president',
+  'vice_president',
+  'secretary',
+  'treasurer',
+  'payment_recorder',
+  'viewer',
+];
+
+// A member should normally hold exactly one active role, but if legacy or
+// manually-created rows leave more than one, resolve to the most privileged.
+function pickActiveRole(admins = []) {
+  const active = admins.filter((a) => a.revoked_at === null);
+  return ROLE_PRIORITY.map((role) => active.find((a) => a.role === role)).find(Boolean) || null;
+}
+
 async function ensureProfile(user) {
   const { data: existing, error: profileError } = await supabase
     .from('profiles')
@@ -165,7 +182,7 @@ export async function getAuthenticatedAdminContext(user) {
     .filter((m) => m.status === 'active' && m.cds_groups)
     .map((m) => {
       const admins = m.cds_group_admins || [];
-      const admin = admins.find((a) => a.revoked_at === null);
+      const admin = pickActiveRole(admins);
       if (!admin) return null;
 
       return {

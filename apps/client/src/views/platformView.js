@@ -8,6 +8,7 @@ import {
   normalizeFullName,
 } from '../utils/format.js';
 import { renderEmpty, renderError, renderLoading, showToast } from '../components/ui.js';
+import { CLICKABLE_ROW_CLASS, attachRowNavigation } from '../utils/rowNav.js';
 
 export async function renderPlatformView(container) {
   container.innerHTML = `
@@ -192,23 +193,22 @@ export async function renderPlatformView(container) {
                   <th scope="col" class="px-4 py-3">State / LGA</th>
                   <th scope="col" class="px-4 py-3">Active Members</th>
                   <th scope="col" class="px-4 py-3">Created</th>
-                  <th scope="col" class="px-4 py-3">Action</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-100 bg-white">
                 ${groups
                   .map(
                     (g) => `
-                  <tr>
+                  <tr
+                    tabindex="0"
+                    data-row-id="${escapeHtml(g.id)}"
+                    aria-label="Manage ${escapeHtml(g.name)}"
+                    class="${CLICKABLE_ROW_CLASS}"
+                  >
                     <td class="px-4 py-3 font-semibold text-slate-900">${escapeHtml(g.name)}</td>
                     <td class="px-4 py-3 text-slate-600">${escapeHtml(g.stateName || '—')} / ${escapeHtml(g.lgaName || '—')}</td>
                     <td class="px-4 py-3">${g.activeMembers}</td>
                     <td class="px-4 py-3 text-slate-500">${escapeHtml(formatDate(g.createdAt))}</td>
-                    <td class="px-4 py-3">
-                      <button type="button" data-open-group="${escapeHtml(g.id)}" class="open-group-btn rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100">
-                        Manage Group
-                      </button>
-                    </td>
                   </tr>
                 `
                   )
@@ -219,11 +219,9 @@ export async function renderPlatformView(container) {
         </div>
       `;
 
-      listBox.querySelectorAll('.open-group-btn').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          setSelectedGroupId(btn.dataset.openGroup);
-          window.location.hash = '#/dashboard';
-        });
+      attachRowNavigation(listBox, (row) => {
+        setSelectedGroupId(row.dataset.rowId);
+        window.location.hash = '#/dashboard';
       });
     } catch (error) {
       listBox.innerHTML = renderError(error.message);

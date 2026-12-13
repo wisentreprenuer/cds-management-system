@@ -1,7 +1,7 @@
 # Engineering Handoff — CDS Management System
 
 **Workspace:** `c:\Users\hp\Coding\Fullstack Apps\cds-management-system`
-**Branch:** `master` (local commits ahead of `origin/master` `0eb8d48` for sign-in caveats Tasks 1–4)
+**Branch:** `master` (in sync with `origin/master` at `6e101b5`; uncommitted UI changes in the working tree — see §5)
 **Stack:** Vanilla JS + Vite + Tailwind CSS v4 (`apps/client/`), Node.js + Express (`apps/server/`), Supabase PostgreSQL + Auth (`supabase/migrations/`)
 
 ---
@@ -9,9 +9,10 @@
 ## 1. Goal & Current Status
 Building and refining an NYSC Community Development Service (CDS) Management System for Nigerian CDS groups (member management, monthly & custom dues, payments, leadership governance, AI Assist, PDF statements, and public lookup).
 
-**Working & Deployed (`0eb8d48`):**
+**Working & Deployed (`6e101b5`):**
 - **Auth & Sign-In Performance (Phases 1–4):** Non-blocking `onAuthStateChange`, `refreshAdminContext` deduplication, `localStorage` context cache (`cds_admin_context_cache`), local JWT verification via `supabase.auth.getClaims(token)` + 60s token cache, single-query `authorizeGroupRole` and `/auth/groups`, and PostgreSQL `get_group_overall_financials` RPC (`013_dashboard_summary_rpc.sql`, applied in Supabase).
 - **Invite-Only Password Reset:** `POST /api/auth/request-password-reset` verifies `auth.users`, `profiles`, and active non-revoked `cds_group_admins` (or `is_platform_admin`) before sending reset emails.
+- **Email Delivery (SendByte):** `emailService.js` + `emailTemplates.js` send invites and password resets through SendByte. Links are built from `generateLink`'s `hashed_token` and point at the app domain (`authLinks.js`), with no `redirectTo` dependency; the client verifies `token_hash` via `verifyOtp` and strips it from the URL (`session.js`).
 - **Data Normalization:** Live + submit + DB-trigger auto-capitalization (Title Case for `full_name`, UPPERCASE for `call_up_number` and `state_code`; migration `012_auto_capitalize_names_and_callup.sql` applied in Supabase).
 - **Dues & Payments:** Bank-transfer-only payment forms (no cash/POS dropdowns), per-obligation status correction (`paid` / `unpaid` / `waived`) via pencil icon + modal, position-holder obligation waivers in `memberDetailView.js`, automatic monthly obligation recalculation on `joinedOn` edits, and dashboard month selector filtering both KPIs and payments.
 - **AI Assist:** Supports `register_members`, `record_payments` (including `payAllOutstanding` by State Code), and `update_dues_status` (`waived` / `unpaid` / `paid`) with duplicate/already-in-state detection, mobile-friendly card results, 3-stat summary header, and per-action reversal (`POST /groups/:groupId/ai-assist/reverse`).
@@ -59,7 +60,8 @@ Building and refining an NYSC Community Development Service (CDS) Management Sys
   - `apps/server/src/services/publicMemberLookupService.js` — Single latest/active `positionsHeld` entry.
 - **Database Migrations (`supabase/migrations/`):**
   - `012_auto_capitalize_names_and_callup.sql` & `013_dashboard_summary_rpc.sql` (both **already executed** in Supabase SQL Editor).
-  - `014_optimize_dashboard_summary_rpc.sql` (**pending execution in Supabase SQL Editor** — filters `payment_obligations` by `p_group_id` before aggregating `payment_allocations`, replacing `013`'s full-table `alloc_totals` CTE).
+  - `014_optimize_dashboard_summary_rpc.sql` (**applied in Supabase SQL Editor on 2026-12-13** and verified live — filters `payment_obligations` by `p_group_id` before aggregating `payment_allocations`, replacing `013`'s full-table `alloc_totals` CTE).
+  - **Migration tracking caveat:** `supabase_migrations.schema_migrations` only records `009_expand_admin_roles`, `010_member_clearance`, and `unique_cds_group_per_lga`. Migrations `001`–`008`, `011`–`014` were applied through the SQL Editor, so `list_migrations` is **not** a reliable record of applied state — verify objects directly (e.g. `pg_proc`, `information_schema.columns`).
 
 ### Sign-In Caveats Closed (Tasks 1–4)
 1. **Local JWT verification verified (`ES256`):** Confirmed `/auth/v1/.well-known/jwks.json` returns `kty: "EC", alg: "ES256"`, so `supabase.auth.getClaims(token)` verifies locally without `getUser` network calls. Operational note added to `docs/solution-to-signin-delay-2.md`.
@@ -71,14 +73,22 @@ Building and refining an NYSC Community Development Service (CDS) Management Sys
 
 ## 4. Constraints & Gotchas
 - **Shell environment:** Windows PowerShell 5.1 — do not use `&&` or `||`; use `;` and check `$LASTEXITCODE`.
-- **Supabase MCP:** Not active in the current toolset; SQL migrations are applied via Supabase SQL Editor (or after reconnecting the Supabase plugin).
+- **Supabase MCP:** Read-only, project-scoped server configured in `opencode.json` (`project_ref=znqjogkiyiahbbnzybln`, `read_only=true`, `features=database,debugging,docs`), with `supabase_apply_migration` denied via permissions. It connects as `supabase_read_only_user` (SELECT allowed, INSERT denied) and cannot apply DDL — migrations must go through the Supabase SQL Editor.
 - **Mobile detection:** `membersView.js` and `paymentsView.js` use `window.matchMedia('(max-width: 767px)').matches || window.matchMedia('(pointer: coarse)').matches` to disable auto-search/auto-lookup while typing on mobile.
 - **Role permissions:** `treasurer` and `payment_recorder` control payment recording, obligation status updates, and waivers; `admin`, `president`, `vice_president`, `secretary` manage member registration/edits.
 
 ---
 
 ## 5. Next Steps
-No pending code or migration tasks remain (`012` and `013` are applied in Supabase, and `0eb8d48` is pushed to `origin/master`). For any new changes:
+No pending migration tasks remain — `012`, `013`, and `014` are all applied and verified in Supabase, and `6e101b5` is pushed to `origin/master`.
+
+**Uncommitted work in the tree (not yet committed):**
+- AI Assist moved from the sidebar nav / quick-actions sheet / page headers to a floating chat button (`main.js`, `quickActionsModal.js`, `membersView.js`, `monthlyDuesView.js`, `paymentsView.js`).
+- Table slimming: payment `Method` column dropped from the dashboard; `Amount Due` and `Status` columns dropped from Monthly Dues, with the status badge moved under the member name (`statusBadge(status, { compact: true })` in `utils/format.js`).
+- Post-transfer read-only access: transferring a role (or leadership position with a role) grants the outgoing holder the existing `viewer` role in that group until an admin/VP revokes it from Leadership & Admin (the × on the role chip). `viewer` is not transferable and is excluded from leadership-transfer role hand-over; a position-only transfer also leaves the outgoing holder view-only. No schema change needed (`viewer` was already in the 009 CHECK; the 011 one-active-role index is satisfied because the old role is revoked first). Server syntax, client build, and 22 server tests pass.
+- `opencode.json` (read-only Supabase MCP) is untracked — commit it to share the setup or add it to `.gitignore`.
+
+For any new changes:
 1. Commit `HANDOFF.md` if you want it tracked in Git (`git add HANDOFF.md; git commit -m "Add engineering HANDOFF.md"; git push origin master`), or keep it local.
 2. **Verification commands after any future edit:**
    - Client build: `cd apps/client; npm run build`

@@ -37,7 +37,7 @@ export function formatMonthLabel(billingPeriod, monthStyle = 'short') {
   return date.toLocaleDateString('en-NG', { month: monthStyle, year: 'numeric', timeZone: 'UTC' });
 }
 
-export function statusBadge(status) {
+export function statusBadge(status, { compact = false } = {}) {
   const map = {
     active: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20',
     cleared: 'bg-teal-50 text-teal-700 ring-teal-600/20',
@@ -56,7 +56,8 @@ export function statusBadge(status) {
     completed: 'passed out',
   };
   const label = labelMap[status] || String(status || 'unknown').replace(/_/g, ' ');
-  return `<span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ring-1 ring-inset ${cls}">${escapeHtml(label)}</span>`;
+  const sizeCls = compact ? 'px-1.5 py-0 text-[10px] leading-4' : 'px-2.5 py-0.5 text-xs';
+  return `<span class="inline-flex items-center rounded-full ${sizeCls} font-medium capitalize ring-1 ring-inset ${cls}">${escapeHtml(label)}</span>`;
 }
 
 export function formatPaymentMethod(method) {
