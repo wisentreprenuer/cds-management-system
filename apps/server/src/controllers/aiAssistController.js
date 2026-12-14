@@ -106,7 +106,7 @@ export async function aiAssistRunController(req, res, next) {
 
     return res.status(200).json({
       status: 'success',
-      message: `AI Assist finished: ${result.summary.executedCount} ${actionNoun} successful, ${result.summary.skippedCount} duplicate/skipped, ${result.summary.failedCount} failed.`,
+      message: `AI Assist finished: ${result.summary.executedCount} ${actionNoun} successful, ${result.summary.duplicateCount ?? 0} duplicate, ${result.summary.skippedCount} skipped, ${result.summary.failedCount} failed.`,
       data: result,
     });
   } catch (error) {

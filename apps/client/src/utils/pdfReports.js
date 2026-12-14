@@ -102,6 +102,33 @@ export async function downloadMonthlyGroupPdf({
   doc.save(`${safeFilename(groupName)}-${month}-monthly-report.pdf`);
 }
 
+// Fetches every page of monthly analytics via the caller-supplied `fetchPage`
+// (month, page) => Promise<{data}>, then downloads the combined PDF report.
+export async function downloadMonthlyGroupReport({
+  fetchPage,
+  groupName,
+  lgaName,
+  stateName,
+  month,
+}) {
+  const firstPage = await fetchPage(month, 1);
+  const { financials, compliance, pagination } = firstPage.data;
+  let allMembers = [...(firstPage.data.members || [])];
+  for (let p = 2; p <= (pagination?.totalPages || 1); p++) {
+    const nextRes = await fetchPage(month, p);
+    allMembers = allMembers.concat(nextRes.data.members || []);
+  }
+  await downloadMonthlyGroupPdf({
+    groupName,
+    lgaName,
+    stateName,
+    month,
+    financials,
+    compliance,
+    members: allMembers,
+  });
+}
+
 export async function downloadMemberStatementPdf({
   groupName,
   lgaName,

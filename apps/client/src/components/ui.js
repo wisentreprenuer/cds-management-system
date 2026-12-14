@@ -163,7 +163,7 @@ export function renderKpiCard({
   const hintClass = tier === 'muted' ? 'text-slate-400' : 'text-slate-500';
 
   return `
-    <div class="rounded-xl border p-5 ${cardBg}">
+    <div class="h-full rounded-xl border p-5 ${cardBg}">
       <p class="text-xs font-medium uppercase tracking-wide ${labelClass}">${escapeHtml(label)}</p>
       <p class="${valueClass}">${escapeHtml(value)}</p>
       ${hint ? `<p class="mt-1 text-xs ${hintClass}">${escapeHtml(hint)}</p>` : ''}

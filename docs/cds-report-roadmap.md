@@ -64,3 +64,11 @@
   - **Exco Commendations:** Optional recognition points awarded by the President or Secretary for volunteering and leadership.
 - **Public Lookup Integration**
   - Surface each member's current **Rank** and **Achievements** directly alongside their **Outstanding** balance in the public lookup KPI summary.
+
+---
+
+## 6. Group Expenditure Tracking (Planned)
+- **Status:** Planned — a "Monthly Expenditure" KPI card showing **Coming Soon** is already in the Reports view; there is currently no way for the Treasurer to record expenditures.
+- **Treasurer expenditure entry:** Allow the Treasurer (and Payment Recorder) to record regular group expenditures — date, amount, category/purpose, payment method, and notes — with edit/reverse support and an audit trail entry.
+- **Monthly totals & balance:** Sum recorded expenditures per billing month to replace the Coming Soon card, and surface a running balance (collected dues minus expenditure) in Reports and the monthly PDF report.
+- **Visibility:** Expenditure history visible to the same roles that can view financial reports; entry restricted to Treasurer/Payment Recorder.

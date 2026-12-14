@@ -1,5 +1,16 @@
 import { api } from '../api/client.js';
-import { escapeHtml, formatDate, formatNaira, statusBadge } from '../utils/format.js';
+import {
+  escapeHtml,
+  formatDate,
+  formatMonthLabel,
+  formatNaira,
+  statusBadge,
+} from '../utils/format.js';
+import { downloadMonthlyGroupReport } from '../utils/pdfReports.js';
+import {
+  buildDefaultersWhatsAppMessage,
+  downloadDefaultersCsv,
+} from '../utils/defaulterExport.js';
 import {
   renderEmpty,
   renderError,
@@ -17,6 +28,8 @@ export async function renderMonthlyDuesView(container, group) {
     page: 1,
     limit: 20,
   };
+  const pdfButtonLabel = (month) =>
+    month ? `Download ${formatMonthLabel(month, 'long')} Report PDF` : 'Download Monthly Report PDF';
 
   container.innerHTML = `
     <div class="space-y-6">
@@ -25,13 +38,16 @@ export async function renderMonthlyDuesView(container, group) {
           <h2 class="text-xl font-bold text-slate-900">Monthly CDS Dues</h2>
           <p class="text-sm text-slate-600">Track monthly compliance, waived exemptions, and dues rate history.</p>
         </div>
-        ${
-          canRecord
-            ? `<div class="flex flex-wrap items-center gap-2">
-                <a href="#/payments" class="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 transition-colors">Record a payment</a>
-              </div>`
-            : ''
-        }
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="monthly-export-defaulters-btn" type="button" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-xs hover:bg-slate-100 transition-colors">Export Defaulters CSV</button>
+          <button id="monthly-copy-defaulters-btn" type="button" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-xs hover:bg-slate-100 transition-colors">Copy Defaulters for WhatsApp</button>
+          <button id="monthly-download-pdf-btn" type="button" class="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 transition-colors">Download ${escapeHtml(formatMonthLabel(state.month, 'long'))} Report PDF</button>
+          ${
+            canRecord
+              ? `<a href="#/payments" class="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 transition-colors">Record a payment</a>`
+              : ''
+          }
+        </div>
       </div>
 
       <form id="monthly-filter-form" class="flex flex-wrap items-end gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
@@ -67,8 +83,86 @@ export async function renderMonthlyDuesView(container, group) {
     state.month = container.querySelector('#monthly-month').value;
     state.status = container.querySelector('#monthly-status').value;
     state.page = 1;
+    const pdfBtn = container.querySelector('#monthly-download-pdf-btn');
+    if (pdfBtn) pdfBtn.textContent = pdfButtonLabel(state.month);
     await loadAnalytics();
   };
+
+  container.querySelector('#monthly-download-pdf-btn').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const month = state.month;
+    if (!month) return;
+    btn.disabled = true;
+    btn.textContent = 'Generating PDF...';
+    try {
+      await downloadMonthlyGroupReport({
+        fetchPage: (m, page) =>
+          api.getMonthlyAnalytics(group.groupId, { month: m, page, limit: 100 }),
+        groupName: group.groupName,
+        lgaName: group.lgaName,
+        stateName: group.stateName,
+        month,
+      });
+      showToast('Monthly CDS PDF report downloaded.');
+    } catch (error) {
+      showToast(error.message, 'error');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = pdfButtonLabel(month);
+    }
+  });
+
+  // Defaulters = members with outstanding (> 0) obligations attributed to the
+  // selected month (monthly dues + any other obligations due that month,
+  // summed per member server-side). Independent of the status filter above.
+  async function fetchMonthDefaulters() {
+    const res = await api.getMonthlyDefaulters(group.groupId, state.month);
+    return res.data?.members || [];
+  }
+
+  container.querySelector('#monthly-export-defaulters-btn').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const originalText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Preparing CSV...';
+    try {
+      const members = await fetchMonthDefaulters();
+      if (!members.length) {
+        showToast(`No defaulters for ${formatMonthLabel(state.month, 'long')}.`);
+        return;
+      }
+      downloadDefaultersCsv(members, state.month);
+      showToast(`Exported ${members.length} defaulter(s) for ${formatMonthLabel(state.month, 'long')}.`);
+    } catch (error) {
+      showToast(error.message, 'error');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = originalText;
+    }
+  });
+
+  container.querySelector('#monthly-copy-defaulters-btn').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const originalText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Preparing list...';
+    try {
+      const members = await fetchMonthDefaulters();
+      await navigator.clipboard.writeText(
+        buildDefaultersWhatsAppMessage(members, state.month)
+      );
+      showToast(
+        members.length
+          ? `Copied ${members.length} defaulter(s) — ready to paste into WhatsApp.`
+          : 'Copied: no defaulters message.'
+      );
+    } catch (error) {
+      showToast(error.message || 'Could not copy the defaulters list.', 'error');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = originalText;
+    }
+  });
 
   container.querySelector('#monthly-filter-form').addEventListener('submit', async (e) => {
     e.preventDefault();

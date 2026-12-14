@@ -150,6 +150,10 @@ export const api = {
   },
   getMonthlyDuesPerformance: (groupId) =>
     apiRequest(`/api/groups/${groupId}/analytics/monthly-dues/performance`),
+  getMonthlyDefaulters: (groupId, month) =>
+    apiRequest(
+      `/api/groups/${groupId}/analytics/monthly-defaulters?month=${encodeURIComponent(month)}`
+    ),
 
   // Members
   getMembers: (groupId, { page = 1, limit = 20, status = '', search = '', batch = '' } = {}) => {

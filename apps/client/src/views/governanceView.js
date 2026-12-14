@@ -9,9 +9,25 @@ const TRANSFER_CROSS_ICON =
   '<svg class="mt-0.5 h-4 w-4 shrink-0 text-rose-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
 
 export async function renderGovernanceView(container, group) {
-  const canManage = ['admin', 'president', 'vice_president'].includes(group.role);
   const isPlatformAdmin = Boolean(authState.profile?.isPlatformAdmin);
   const myMembershipId = group.membershipId || null;
+
+  // Only Platform Admin / Admin / President may assign roles (mirrors server
+  // governanceService.assertActorCanAssignRole + route allowlists).
+  const canAssignRoles = isPlatformAdmin || ['admin', 'president'].includes(group.role);
+  // Anyone currently holding a role can see the Position & Role table and
+  // Audit Trail, and can transfer their own role/position.
+  const ROLE_HOLDER_ROLES = [
+    'admin',
+    'president',
+    'vice_president',
+    'secretary',
+    'treasurer',
+    'payment_recorder',
+    'pro',
+    'viewer',
+  ];
+  const isRoleHolder = isPlatformAdmin || ROLE_HOLDER_ROLES.includes(group.role);
 
   // Roles this actor may assign (mirrors server governanceService
   // .assertActorCanAssignRole). Non-assignable options render disabled.
@@ -21,9 +37,7 @@ export async function renderGovernanceView(container, group) {
       ? ['president', 'vice_president', 'secretary', 'treasurer', 'payment_recorder', 'pro', 'viewer']
       : group.role === 'president'
         ? ['vice_president', 'secretary', 'treasurer', 'payment_recorder', 'pro', 'viewer']
-        : group.role === 'vice_president'
-          ? ['viewer']
-          : [];
+        : [];
   const canAssignRole = (role) => assignableRoles.includes(role);
   // Platform Admin/Admin may reassign taken singular roles (the current
   // holder's grant is revoked server-side); everyone else must transfer.
@@ -36,18 +50,9 @@ export async function renderGovernanceView(container, group) {
     if (isPlatformAdmin) return true;
     if (group.role === 'admin') return targetRole !== 'admin';
     if (group.role === 'president') return ['viewer', 'payment_recorder', 'pro'].includes(targetRole);
-    if (group.role === 'vice_president') return targetRole === 'viewer';
     return false;
   }
-  const canViewAudit = [
-    'admin',
-    'president',
-    'vice_president',
-    'secretary',
-    'treasurer',
-    'viewer',
-    'pro',
-  ].includes(group.role);
+  const canViewAudit = isRoleHolder;
 
   container.innerHTML = `
     <div class="space-y-8">
@@ -56,12 +61,15 @@ export async function renderGovernanceView(container, group) {
         <p class="text-sm text-slate-600">Assign and transfer leadership positions with their system roles, manage dues exemptions, and review audit trails.</p>
       </div>
 
+      ${
+        isRoleHolder
+          ? `
       <section class="space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-4">
           <h3 class="text-lg font-semibold text-slate-900">Leadership & Administrative Roles</h3>
         </div>
         ${
-          canManage
+          canAssignRoles
             ? `
           <form id="assign-leadership-form" class="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
             <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 items-end">
@@ -113,7 +121,9 @@ export async function renderGovernanceView(container, group) {
             : ''
         }
         <div id="leadership-list-box">${renderLoading('Loading leadership and roles...')}</div>
-      </section>
+      </section>`
+          : ''
+      }
 
       ${
         canViewAudit
@@ -267,7 +277,7 @@ export async function renderGovernanceView(container, group) {
                                 .map(
                                   (r) =>
                                     `<span class="inline-flex items-center gap-1 rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-800">${escapeHtml(r.role)}${['viewer', 'pro'].includes(r.role) ? ' (read-only)' : ''}${
-                                      canManage && canRevokeRole(r.role)
+                                      canRevokeRole(r.role)
                                         ? `<button type="button" data-admin-id="${escapeHtml(r.id)}" aria-label="Revoke ${escapeHtml(r.role)} role" title="Revoke role" class="revoke-admin-btn ml-0.5 text-rose-700 hover:text-rose-900">&times;</button>`
                                         : ''
                                     }</span>`
@@ -427,7 +437,7 @@ export async function renderGovernanceView(container, group) {
     }
   }
 
-  if (canManage) {
+  if (canAssignRoles) {
     container.querySelector('#assign-leadership-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const form = e.target;
@@ -1017,12 +1027,15 @@ export async function renderGovernanceView(container, group) {
     dialog.showModal();
   }
 
-  await Promise.all([populateActiveMemberSelects(), loadLeadershipAndRoles(), loadAuditLogs()]);
+  const initialLoads = [];
+  if (isRoleHolder) initialLoads.push(populateActiveMemberSelects(), loadLeadershipAndRoles());
+  if (canViewAudit) initialLoads.push(loadAuditLogs());
+  await Promise.all(initialLoads);
 
   // Assign form: search-by-name/state-code member picker (same combobox the
   // transfer dialogs use), with eligibility feedback against the freshly
   // loaded position/role maps.
-  if (canManage) {
+  if (canAssignRoles) {
     setupMemberSearch({
       dialog: container,
       inputId: 'lead-member-search',

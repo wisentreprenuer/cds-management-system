@@ -4,11 +4,38 @@ import {
   formatMonthLabel,
   formatNaira,
 } from '../utils/format.js';
-import { downloadMonthlyGroupPdf } from '../utils/pdfReports.js';
+import { downloadMonthlyGroupReport } from '../utils/pdfReports.js';
 import { renderError, renderKpiCard, renderLoading, showToast } from '../components/ui.js';
 
 export async function renderReportsView(container, group) {
   const currentMonth = new Date().toISOString().slice(0, 7);
+  const pdfButtonLabel = (month) =>
+    month ? `Download ${formatMonthLabel(month, 'long')} Report PDF` : 'Download Monthly Report PDF';
+
+  // Selected-month KPIs. Attendance and expenditure tracking are not built
+  // yet (see roadmap), so those cards are muted "Coming Soon" placeholders.
+  // Cards are returned bare so they join the parent KPI grid (via `contents`)
+  // and stay equal in size with the all-time cards.
+  function renderMonthKpiCards(financials, month) {
+    const monthLabel = formatMonthLabel(month, 'long');
+    return `
+        ${renderKpiCard({ label: `Collected (${monthLabel})`, value: formatNaira(financials?.collectedAmount), accent: 'text-emerald-700', hint: `Collection rate: ${financials?.collectionRate ?? 0}%` })}
+        ${renderKpiCard({ label: `Monthly Expenditure (${monthLabel})`, value: 'Coming Soon', tier: 'muted' })}
+        ${renderKpiCard({ label: `Outstanding (${monthLabel})`, value: formatNaira(financials?.outstandingAmount), accent: Number(financials?.outstandingAmount) > 0 ? 'text-rose-700' : 'text-emerald-700' })}
+        ${renderKpiCard({ label: `Monthly Attendance Rate (${monthLabel})`, value: 'Coming Soon', tier: 'muted' })}
+    `;
+  }
+
+  async function loadMonthKpis(month) {
+    const box = container.querySelector('#reports-month-kpis');
+    if (!box || !month) return;
+    try {
+      const res = await api.getMonthlyAnalytics(group.groupId, { month, page: 1, limit: 1 });
+      box.innerHTML = renderMonthKpiCards(res.data.financials, month);
+    } catch (error) {
+      box.innerHTML = renderError(error.message);
+    }
+  }
 
   container.innerHTML = `
     <div class="space-y-6">
@@ -27,7 +54,7 @@ export async function renderReportsView(container, group) {
             <label for="report-pdf-month" class="block text-xs font-medium text-slate-600">Billing Month</label>
             <input id="report-pdf-month" type="month" value="${escapeHtml(currentMonth)}" required class="mt-1 block rounded-lg border border-slate-300 px-3 py-2 text-sm" />
           </div>
-          <button id="download-group-pdf-btn" type="submit" class="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800">Download Monthly PDF</button>
+          <button id="download-group-pdf-btn" type="submit" class="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800">Download ${escapeHtml(formatMonthLabel(currentMonth, 'long'))} Report PDF</button>
         </form>
       </div>
 
@@ -49,8 +76,10 @@ export async function renderReportsView(container, group) {
 
     overviewBox.innerHTML = `
       <div class="space-y-6">
-        <div class="grid gap-4 sm:grid-cols-3">
-          ${renderKpiCard({ label: 'All-Time Due', value: formatNaira(dash.overallFinancials.totalAmountDue) })}
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div id="reports-month-kpis" class="contents">
+            ${renderMonthKpiCards(dash.monthlyPerformance?.financials, currentMonth)}
+          </div>
           ${renderKpiCard({ label: 'All-Time Collected', value: formatNaira(dash.overallFinancials.totalAmountCollected), accent: 'text-emerald-700' })}
           ${renderKpiCard({ label: 'All-Time Outstanding', value: formatNaira(dash.overallFinancials.totalOutstanding), accent: Number(dash.overallFinancials.totalOutstanding) > 0 ? 'text-rose-700' : 'text-emerald-700' })}
         </div>
@@ -131,6 +160,11 @@ export async function renderReportsView(container, group) {
     overviewBox.innerHTML = renderError(error.message);
   }
 
+  container.querySelector('#report-pdf-month').addEventListener('change', async (e) => {
+    container.querySelector('#download-group-pdf-btn').textContent = pdfButtonLabel(e.target.value);
+    await loadMonthKpis(e.target.value);
+  });
+
   container.querySelector('#group-pdf-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const month = container.querySelector('#report-pdf-month').value;
@@ -139,36 +173,20 @@ export async function renderReportsView(container, group) {
     btn.disabled = true;
     btn.textContent = 'Generating PDF...';
     try {
-      const firstPage = await api.getMonthlyAnalytics(group.groupId, {
-        month,
-        page: 1,
-        limit: 100,
-      });
-      const { financials, compliance, pagination } = firstPage.data;
-      let allMembers = [...(firstPage.data.members || [])];
-      for (let p = 2; p <= (pagination?.totalPages || 1); p++) {
-        const nextRes = await api.getMonthlyAnalytics(group.groupId, {
-          month,
-          page: p,
-          limit: 100,
-        });
-        allMembers = allMembers.concat(nextRes.data.members || []);
-      }
-      await downloadMonthlyGroupPdf({
+      await downloadMonthlyGroupReport({
+        fetchPage: (m, page) =>
+          api.getMonthlyAnalytics(group.groupId, { month: m, page, limit: 100 }),
         groupName: group.groupName,
         lgaName: group.lgaName,
         stateName: group.stateName,
         month,
-        financials,
-        compliance,
-        members: allMembers,
       });
       showToast('Monthly CDS PDF report downloaded.');
     } catch (error) {
       showToast(error.message, 'error');
     } finally {
       btn.disabled = false;
-      btn.textContent = 'Download Monthly PDF';
+      btn.textContent = pdfButtonLabel(month);
     }
   });
 }

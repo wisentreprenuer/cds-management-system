@@ -54,6 +54,69 @@ function isValidIsoDate(value) {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 
+// Classifies a skipped AI Assist item as a duplicate (already registered /
+// duplicate in prompt / already settled / already in target status) versus a
+// plain skip (missing/invalid data, no matching obligations). Explicit
+// `skipKind`/`duplicate` markers set at the source win over text matching.
+export function classifySkippedItem(item) {
+  if (item?.skipKind === 'duplicate' || item?.skipKind === 'skipped') {
+    return item.skipKind;
+  }
+  if (item?.duplicate) return 'duplicate';
+
+  const errors = Array.isArray(item?.errors) ? item.errors : [];
+  const warnings = Array.isArray(item?.warnings) ? item.warnings : [];
+
+  if (errors.some((e) => /duplicate|already registered/i.test(String(e)))) {
+    return 'duplicate';
+  }
+  if (
+    errors.length === 0 &&
+    warnings.some((w) =>
+      /already settled or waived|all obligations .*already settled|is already (waived|paid|unpaid)/i.test(
+        String(w)
+      )
+    )
+  ) {
+    return 'duplicate';
+  }
+  return 'skipped';
+}
+
+function countSkippedKinds(items) {
+  return items.reduce(
+    (acc, item) => {
+      if (item.executionStatus !== 'skipped') return acc;
+      if (classifySkippedItem(item) === 'duplicate') acc.duplicateCount++;
+      else acc.skippedCount++;
+      return acc;
+    },
+    { duplicateCount: 0, skippedCount: 0 }
+  );
+}
+
+// Execution order for multi-task prompts: registrations first (payments and
+// dues updates may target just-registered members), then payments/dues
+// updates, then conversational tasks. Stable within each priority.
+const TASK_EXECUTION_PRIORITY = {
+  register_members: 0,
+  record_payments: 1,
+  update_dues_status: 1,
+  chat: 2,
+  clarify: 2,
+};
+
+export function sortAiAssistTasks(tasks = []) {
+  return tasks
+    .map((task, index) => ({ task, index }))
+    .sort((a, b) => {
+      const pa = TASK_EXECUTION_PRIORITY[a.task?.intent] ?? 3;
+      const pb = TASK_EXECUTION_PRIORITY[b.task?.intent] ?? 3;
+      return pa - pb || a.index - b.index;
+    })
+    .map(({ task }) => task);
+}
+
 export async function validateAndPreviewBulkPayments({
   groupId,
   rawEntries,
@@ -599,7 +662,7 @@ async function executeAiIntent({
     let execCursor = 0;
     const items = preview.items.map((item) => {
       if (!item.valid) {
-        return { ...item, executionStatus: 'skipped' };
+        return { ...item, executionStatus: 'skipped', skipKind: classifySkippedItem(item) };
       }
       const execResult = execution.results[execCursor++];
       return {
@@ -609,13 +672,16 @@ async function executeAiIntent({
       };
     });
 
+    const { duplicateCount, skippedCount } = countSkippedKinds(items);
+
     return {
       intent,
       provider,
       summary: {
         totalParsed: preview.summary.totalParsed,
         executedCount: execution.succeededCount,
-        skippedCount: preview.summary.totalParsed - preview.summary.readyCount,
+        duplicateCount,
+        skippedCount,
         failedCount: execution.failedCount,
       },
       items,
@@ -626,6 +692,7 @@ async function executeAiIntent({
     const dueEntries = Array.isArray(entries) ? entries : [];
     const items = [];
     let executedCount = 0;
+    let duplicateCount = 0;
     let skippedCount = 0;
     let failedCount = 0;
 
@@ -648,6 +715,7 @@ async function executeAiIntent({
           stateCode: '—',
           targetStatus,
           executionStatus: 'skipped',
+          skipKind: 'skipped',
           errors: ['Missing State Code.'],
         });
         continue;
@@ -727,6 +795,7 @@ async function executeAiIntent({
           fullName: member.full_name,
           targetStatus,
           executionStatus: 'skipped',
+          skipKind: 'skipped',
           warnings: ['No matching dues obligations found.'],
         });
         continue;
@@ -773,12 +842,14 @@ async function executeAiIntent({
         }
 
         if (updatedObligations.length === 0) {
-          skippedCount++;
+          // Every matched obligation was already in the target status.
+          duplicateCount++;
           items.push({
             stateCode,
             fullName: member.full_name,
             targetStatus,
             executionStatus: 'skipped',
+            skipKind: 'duplicate',
             warnings,
           });
         } else {
@@ -811,6 +882,7 @@ async function executeAiIntent({
       summary: {
         totalParsed: dueEntries.length,
         executedCount,
+        duplicateCount,
         skippedCount,
         failedCount,
       },
@@ -846,7 +918,7 @@ async function executeAiIntent({
   let execCursor = 0;
   const items = preview.items.map((item) => {
     if (!item.valid) {
-      return { ...item, executionStatus: 'skipped' };
+      return { ...item, executionStatus: 'skipped', skipKind: classifySkippedItem(item) };
     }
     const execResult = execution.results[execCursor++];
     return {
@@ -858,13 +930,16 @@ async function executeAiIntent({
     };
   });
 
+  const { duplicateCount, skippedCount } = countSkippedKinds(items);
+
   return {
     intent,
     provider,
     summary: {
       totalParsed: preview.summary.totalParsed,
       executedCount: execution.succeededCount,
-      skippedCount: preview.summary.totalParsed - preview.summary.readyCount,
+      duplicateCount,
+      skippedCount,
       failedCount: execution.failedCount,
     },
     items,
@@ -1126,22 +1201,33 @@ export async function runAiAssistChat({
 
   const parsed = await chatWithAiAssist(history, groupContext);
 
-  if (parsed.intent === 'clarify') {
+  // Multi-task orchestration: execute tasks in dependency order
+  // (registrations before payments/dues updates), authorising per task — a
+  // role denied task never blocks the tasks it may run. Single-task
+  // chat/clarify/execute responses keep their legacy shapes.
+  const tasks = sortAiAssistTasks(
+    parsed.tasks?.length
+      ? parsed.tasks
+      : [{ intent: parsed.intent, reply: parsed.reply, entries: parsed.entries }]
+  );
+  const isSingleTask = tasks.length === 1;
+
+  if (isSingleTask && tasks[0].intent === 'clarify') {
     return {
-      intent: parsed.intent,
+      intent: tasks[0].intent,
       provider: parsed.provider,
       reply:
-        parsed.reply?.trim() ||
+        tasks[0].reply?.trim() ||
         'Could you share a bit more detail so I can help with that?',
       summary: null,
       items: [],
     };
   }
 
-  if (parsed.intent === 'chat') {
+  if (isSingleTask && tasks[0].intent === 'chat') {
     const reply = await answerChatQuestion({ groupId, history, groupContext });
     return {
-      intent: parsed.intent,
+      intent: tasks[0].intent,
       provider: parsed.provider,
       reply,
       summary: null,
@@ -1149,34 +1235,144 @@ export async function runAiAssistChat({
     };
   }
 
-  try {
-    const result = await executeAiIntent({
-      groupId,
-      role,
-      actorId,
-      intent: parsed.intent,
-      entries: parsed.entries,
-      provider: parsed.provider,
-      paymentMethod,
-    });
+  const taskResults = [];
+  const replyParts = [];
+  const aggregateSummary = {
+    executedCount: 0,
+    duplicateCount: 0,
+    skippedCount: 0,
+    failedCount: 0,
+  };
+  let hasExecutedTask = false;
 
-    return {
-      ...result,
-      reply: `Done — ${result.summary.executedCount} ${INTENT_ACTION_NOUN[parsed.intent]} successful, ${result.summary.skippedCount} skipped/duplicate, ${result.summary.failedCount} failed.`,
-    };
-  } catch (error) {
-    if (error.statusCode === 403) {
+  for (const task of tasks) {
+    if (task.intent === 'chat') {
+      const reply = await answerChatQuestion({ groupId, history, groupContext });
+      taskResults.push({
+        intent: 'chat',
+        provider: parsed.provider,
+        reply,
+        summary: null,
+        items: [],
+      });
+      replyParts.push(reply);
+      continue;
+    }
+
+    if (task.intent === 'clarify') {
+      const reply =
+        task.reply?.trim() ||
+        'Could you share a bit more detail so I can help with that?';
+      taskResults.push({
+        intent: 'clarify',
+        provider: parsed.provider,
+        reply,
+        summary: null,
+        items: [],
+      });
+      replyParts.push(reply);
+      continue;
+    }
+
+    try {
+      const result = await executeAiIntent({
+        groupId,
+        role,
+        actorId,
+        intent: task.intent,
+        entries: task.entries,
+        provider: parsed.provider,
+        paymentMethod,
+      });
+
+      hasExecutedTask = true;
+      aggregateSummary.executedCount += result.summary.executedCount;
+      aggregateSummary.duplicateCount += result.summary.duplicateCount ?? 0;
+      aggregateSummary.skippedCount += result.summary.skippedCount;
+      aggregateSummary.failedCount += result.summary.failedCount;
+
+      const doneReply = `Done — ${result.summary.executedCount} ${INTENT_ACTION_NOUN[task.intent]} successful, ${result.summary.duplicateCount ?? 0} duplicate, ${result.summary.skippedCount} skipped, ${result.summary.failedCount} failed.`;
+      taskResults.push({
+        intent: task.intent,
+        provider: result.provider,
+        summary: result.summary,
+        items: result.items,
+      });
+      replyParts.push(
+        isSingleTask
+          ? doneReply
+          : `${INTENT_ACTION_NOUN[task.intent][0].toUpperCase()}${INTENT_ACTION_NOUN[task.intent].slice(1)}: ${result.summary.executedCount} successful, ${result.summary.duplicateCount ?? 0} duplicate, ${result.summary.skippedCount} skipped, ${result.summary.failedCount} failed.`
+      );
+    } catch (error) {
+      if (error.statusCode === 403) {
+        taskResults.push({
+          intent: task.intent,
+          provider: parsed.provider,
+          denied: true,
+          reply: error.message,
+          summary: null,
+          items: [],
+        });
+        replyParts.push(
+          isSingleTask
+            ? `${error.message} I can still help answer questions about this group, or ask someone with the right role to run this task.`
+            : `I couldn't run the ${INTENT_ACTION_NOUN[task.intent]}: ${error.message}`
+        );
+        continue;
+      }
+      if (isSingleTask) throw error;
+      taskResults.push({
+        intent: task.intent,
+        provider: parsed.provider,
+        failed: true,
+        reply: error.message,
+        summary: {
+          executedCount: 0,
+          duplicateCount: 0,
+          skippedCount: 0,
+          failedCount: Array.isArray(task.entries) ? task.entries.length : 0,
+        },
+        items: [],
+      });
+      replyParts.push(
+        `I couldn't run the ${INTENT_ACTION_NOUN[task.intent]}: ${error.message}`
+      );
+    }
+  }
+
+  if (isSingleTask) {
+    const only = taskResults[0];
+    if (only.denied) {
       return {
         intent: 'chat',
         provider: parsed.provider,
-        deniedIntent: parsed.intent,
-        reply: `${error.message} I can still help answer questions about this group, or ask someone with the right role to run this task.`,
+        deniedIntent: only.intent,
+        reply: replyParts[0],
         summary: null,
         items: [],
+        tasks: taskResults,
       };
     }
-    throw error;
+    return {
+      intent: only.intent,
+      provider: only.provider,
+      summary: only.summary,
+      items: only.items,
+      reply: replyParts[0],
+      tasks: taskResults,
+    };
   }
+
+  return {
+    intent: 'multiple',
+    provider: parsed.provider,
+    reply: replyParts.join('\n'),
+    summary: hasExecutedTask ? aggregateSummary : null,
+    items: taskResults.flatMap((t) =>
+      (t.items || []).map((item) => ({ ...item, intent: t.intent }))
+    ),
+    tasks: taskResults,
+  };
 }
 
 export async function reverseAiAssistAction({

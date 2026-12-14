@@ -44,6 +44,7 @@ The backend (`apps/server`) is a **persistent Express 5 Node.js application** us
   - `SUPABASE_SERVICE_ROLE_KEY`
   - `SENDBYTE_API_KEY` (`sk_live_...` in production) and `SENDBYTE_FROM` (sender on a domain verified in SendByte); optional `SENDBYTE_API_URL`
   - Optional AI keys: `AI_PROVIDER`, `GEMINI_API_KEY`, `GROQ_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`
+    - ⚠️ `GEMINI_API_KEY` here must be the **funded Tier 1 (prepaid)** project key. Keep a **separate free-tier key** (from a different, unbilled Gemini project) in the local `apps/server/.env` for development/testing — never copy the local `.env` to production, and never use the production key locally. If this account's credits hit $0, Gemini returns HTTP 402 and AI Assist fails until credits are added (see AI Studio Billing).
 
 ## 4. Verification, Monitoring & Rollback
 

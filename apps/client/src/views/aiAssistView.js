@@ -1,5 +1,9 @@
 import { api } from '../api/client.js';
-import { escapeHtml, formatNaira } from '../utils/format.js';
+import {
+  escapeHtml,
+  formatNaira,
+  parseStateCodeBatchInfo,
+} from '../utils/format.js';
 import { showToast } from '../components/ui.js';
 
 export function renderAiAssistView(container, group) {
@@ -178,7 +182,7 @@ export function renderAiAssistView(container, group) {
     return `
       <div class="min-w-0">
         <div class="whitespace-pre-wrap break-words text-[15px] leading-relaxed ${message.error ? 'text-rose-700' : 'text-slate-900'}">${escapeHtml(message.content)}</div>
-        ${message.result?.items?.length ? `<div class="mt-3 w-full rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">${buildResultCards(message.result, idx)}</div>` : ''}
+        ${message.result?.tasks?.length ? buildTasksHtml(message.result, idx) : message.result?.items?.length ? `<div class="mt-3 w-full rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">${buildResultCards(message.result, idx)}</div>` : ''}
         ${message.error ? '' : `<div class="mt-1 flex items-center gap-1">${copyButtonHtml(idx)}</div>`}
       </div>
     `;
@@ -224,7 +228,7 @@ export function renderAiAssistView(container, group) {
         role: 'assistant',
         content: res.data?.reply || res.message || 'Done.',
         at: Date.now(),
-        result: res.data?.summary ? res.data : null,
+        result: res.data?.summary || res.data?.tasks?.length ? res.data : null,
       });
     } catch (error) {
       messages.push({
@@ -337,18 +341,25 @@ export function renderAiAssistView(container, group) {
     return '<span class="inline-flex items-center rounded-full bg-rose-50 px-2.5 py-0.5 text-xs font-semibold text-rose-700">Failed</span>';
   }
 
-  function renderSummaryHeader(title, { executedCount, skippedCount, failedCount }) {
+  function renderSummaryHeader(
+    title,
+    { executedCount, duplicateCount = 0, skippedCount, failedCount }
+  ) {
     return `
       <div class="space-y-2.5 border-b border-slate-100 pb-3">
         <h4 class="text-sm font-bold text-slate-900">${escapeHtml(title)}</h4>
-        <div class="grid grid-cols-3 gap-2">
+        <div class="grid grid-cols-2 gap-2 lg:grid-cols-4">
           <div class="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2">
             <p class="text-[11px] font-medium text-emerald-700">Successful</p>
             <p class="text-lg font-extrabold text-emerald-700">${executedCount}</p>
           </div>
           <div class="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2">
-            <p class="text-[11px] font-medium text-amber-800">Duplicates / Skipped</p>
-            <p class="text-lg font-extrabold text-amber-800">${skippedCount}</p>
+            <p class="text-[11px] font-medium text-amber-800">Duplicates</p>
+            <p class="text-lg font-extrabold text-amber-800">${duplicateCount}</p>
+          </div>
+          <div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+            <p class="text-[11px] font-medium text-slate-600">Skipped</p>
+            <p class="text-lg font-extrabold text-slate-700">${skippedCount}</p>
           </div>
           <div class="rounded-lg border border-rose-200 bg-rose-50/70 px-3 py-2">
             <p class="text-[11px] font-medium text-rose-700">Failed</p>
@@ -357,6 +368,36 @@ export function renderAiAssistView(container, group) {
         </div>
       </div>
     `;
+  }
+
+  // Older persisted chats have no duplicateCount/skipKind (server combined
+  // duplicates into skippedCount) — derive duplicates from item text there.
+  function isDuplicateSkippedItem(item) {
+    if (item?.executionStatus !== 'skipped') return false;
+    if (item.skipKind) return item.skipKind === 'duplicate';
+    if (item.duplicate) return true;
+    const errors = Array.isArray(item.errors) ? item.errors : [];
+    const warnings = Array.isArray(item.warnings) ? item.warnings : [];
+    if (errors.some((e) => /duplicate|already registered/i.test(String(e)))) return true;
+    return (
+      errors.length === 0 &&
+      warnings.some((w) =>
+        /already settled or waived|all obligations .*already settled|is already (waived|paid|unpaid)/i.test(
+          String(w)
+        )
+      )
+    );
+  }
+
+  // Single combined Batch field, e.g. A1/A2/B1/B2/C1/C2 (letter = batch, digit = stream).
+  function batchHtml(item) {
+    const rawBatch = typeof item.batch === 'string' ? item.batch.trim().toUpperCase() : '';
+    const validBatch = /^[A-C][12]$/.test(rawBatch) ? rawBatch : '';
+    const parsed = parseStateCodeBatchInfo(item.stateCode || '');
+    const display =
+      validBatch ||
+      (parsed.letter && parsed.stream ? `${parsed.letter}${parsed.stream}` : parsed.letter || '—');
+    return `<div>Batch: <span class="font-medium text-slate-800">${escapeHtml(display)}</span></div>`;
   }
 
   function targetStatusBadge(targetStatus) {
@@ -369,9 +410,50 @@ export function renderAiAssistView(container, group) {
     return `<span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize ring-1 ring-inset ${cls}">Target: ${escapeHtml(targetStatus || '—')}</span>`;
   }
 
+  const AI_TASK_LABELS = {
+    register_members: 'Member registration',
+    record_payments: 'Payment recording',
+    update_dues_status: 'Dues update',
+  };
+
+  // Multi-task results: one section per executed task, plus a notice per
+  // denied/failed task. Chat/clarify tasks have no section (their text is
+  // already in the reply). Returns '' when there is nothing to show.
+  function buildTasksHtml(result, msgIdx) {
+    const sections = (result.tasks || [])
+      .map((task) => {
+        if (task.denied || task.failed) {
+          return `
+            <div class="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3">
+              <p class="text-sm font-semibold text-amber-800">${escapeHtml(AI_TASK_LABELS[task.intent] || task.intent)} not run</p>
+              <p class="mt-1 text-xs text-amber-700">${escapeHtml(task.reply || 'This task could not be run.')}</p>
+            </div>`;
+        }
+        if (task.summary && task.items?.length) {
+          return buildResultCards(
+            { intent: task.intent, items: task.items, summary: task.summary },
+            msgIdx
+          );
+        }
+        return '';
+      })
+      .filter(Boolean)
+      .join('');
+
+    if (!sections) return '';
+    return `<div class="mt-3 w-full space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">${sections}</div>`;
+  }
+
   function buildResultCards(data, msgIdx) {
     const items = data.items || [];
-    const summary = data.summary || { executedCount: 0, skippedCount: 0, failedCount: 0 };
+    const rawSummary = data.summary || { executedCount: 0, skippedCount: 0, failedCount: 0 };
+    let { duplicateCount, skippedCount } = rawSummary;
+    if (duplicateCount == null) {
+      // Legacy summary: duplicates were folded into skippedCount.
+      duplicateCount = items.filter(isDuplicateSkippedItem).length;
+      skippedCount = Math.max((rawSummary.skippedCount || 0) - duplicateCount, 0);
+    }
+    const summary = { ...rawSummary, duplicateCount: duplicateCount ?? 0, skippedCount };
 
     if (data.intent === 'register_members') {
       return `
@@ -408,6 +490,7 @@ export function renderAiAssistView(container, group) {
                 <div class="grid gap-1 text-xs text-slate-600 sm:grid-cols-2">
                   <div>Call-up: <span class="font-medium text-slate-800">${escapeHtml(item.callUpNumber || '—')}</span></div>
                   <div>Phone: <span class="font-medium text-slate-800">${escapeHtml(item.phoneNumber || '—')}</span></div>
+                  ${batchHtml(item)}
                   <div class="sm:col-span-2">Service Dates: <span class="font-medium text-slate-800">${escapeHtml(item.joinedOn || '—')} &rarr; ${escapeHtml(item.serviceEndDate || '—')}</span></div>
                 </div>
                 ${

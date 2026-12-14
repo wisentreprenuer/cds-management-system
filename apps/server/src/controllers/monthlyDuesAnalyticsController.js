@@ -2,6 +2,7 @@ import {
   getMonthlyDuesAnalytics,
   getGroupDashboardSummary,
   getMonthlyDuesPerformance,
+  getMonthlyDefaulters,
 } from '../services/monthlyDuesAnalyticsService.js';
 
 export async function getMonthlyDuesAnalyticsController(req, res) {
@@ -35,6 +36,35 @@ export async function getMonthlyDuesAnalyticsController(req, res) {
     return res.status(500).json({
       status: 'error',
       message: 'Unable to retrieve monthly dues analytics.',
+    });
+  }
+}
+
+export async function getMonthlyDefaultersController(req, res) {
+  try {
+    const { groupId } = req.params;
+    const { month } = req.query;
+
+    const defaulters = await getMonthlyDefaulters({ groupId, month });
+
+    return res.status(200).json({
+      status: 'success',
+      message: 'Monthly defaulters retrieved successfully.',
+      data: defaulters,
+    });
+  } catch (error) {
+    console.error('Monthly defaulters error:', error);
+
+    if (!error.code) {
+      return res.status(error.statusCode || 400).json({
+        status: 'error',
+        message: error.message,
+      });
+    }
+
+    return res.status(500).json({
+      status: 'error',
+      message: 'Unable to retrieve monthly defaulters.',
     });
   }
 }

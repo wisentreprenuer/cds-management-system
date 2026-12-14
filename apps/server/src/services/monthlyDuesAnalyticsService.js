@@ -465,3 +465,138 @@ export async function getMonthlyDuesPerformance({ groupId }) {
       };
     });
 }
+
+// Aggregates defaulted (outstanding > 0) obligations per member. Pure helper
+// (allocations pre-summed per obligation) so month-attribution/summing rules
+// are unit-testable without a database.
+export function aggregateMonthlyDefaulters(obligations = [], paidByObligation = new Map()) {
+  const byMembership = new Map();
+
+  for (const obligation of obligations) {
+    const amountDueKobo = toKobo(obligation.amount_due);
+    const amountWaivedKobo = toKobo(obligation.amount_waived ?? 0);
+    const amountPaidKobo = paidByObligation.get(obligation.id) ?? 0n;
+    const outstandingKobo = amountDueKobo - amountPaidKobo - amountWaivedKobo;
+
+    if (outstandingKobo <= 0n) continue;
+
+    const membershipId = obligation.membership_id;
+    if (!byMembership.has(membershipId)) {
+      byMembership.set(membershipId, {
+        stateCode: obligation.memberships?.members?.state_code ?? null,
+        fullName: obligation.memberships?.members?.full_name ?? null,
+        outstandingKobo: 0n,
+        paidKobo: 0n,
+        obligations: [],
+      });
+    }
+
+    const entry = byMembership.get(membershipId);
+    entry.outstandingKobo += outstandingKobo;
+    entry.paidKobo += amountPaidKobo;
+    entry.obligations.push({
+      dueName: obligation.dues?.name ?? 'Dues',
+      dueType: obligation.dues?.due_type ?? null,
+      billingPeriod: obligation.billing_period ?? null,
+      dueDate: obligation.due_date ?? null,
+      amountDue: fromKobo(amountDueKobo),
+      amountPaid: fromKobo(amountPaidKobo),
+      amountWaived: fromKobo(amountWaivedKobo),
+      outstandingBalance: fromKobo(outstandingKobo),
+    });
+  }
+
+  return [...byMembership.values()]
+    .sort((a, b) => String(a.fullName || '').localeCompare(String(b.fullName || '')))
+    .map((entry) => ({
+      stateCode: entry.stateCode,
+      fullName: entry.fullName,
+      status: entry.paidKobo > 0n ? 'partially_paid' : 'unpaid',
+      outstandingBalance: fromKobo(entry.outstandingKobo),
+      amountPaid: fromKobo(entry.paidKobo),
+      obligations: entry.obligations,
+    }));
+}
+
+// All members with defaulted obligations attributed to `month` (YYYY-MM):
+// monthly dues via billing_period, plus any other obligations (e.g. custom
+// dues) whose due_date falls in that month. Outstanding amounts are summed
+// per member across all of their defaulted obligations for the month.
+export async function getMonthlyDefaulters({ groupId, month }) {
+  if (!groupId || !month) {
+    const err = new Error('Group ID and month are required.');
+    err.statusCode = 400;
+    throw err;
+  }
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+    const err = new Error('Month must use the YYYY-MM format.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const [yearStr, monthStr] = month.split('-');
+  const nextYear = Number(monthStr) === 12 ? Number(yearStr) + 1 : Number(yearStr);
+  const nextMonth = Number(monthStr) === 12 ? 1 : Number(monthStr) + 1;
+  const monthStart = `${month}-01`;
+  const nextMonthStart = `${nextYear}-${String(nextMonth).padStart(2, '0')}-01`;
+  const billingPeriod = monthStart;
+
+  const { data: obligations, error: obligationError } = await supabase
+    .from('payment_obligations')
+    .select(
+      `
+        id,
+        membership_id,
+        billing_period,
+        due_date,
+        amount_due,
+        amount_waived,
+        dues!inner (
+            name,
+            due_type
+        ),
+        memberships!inner (
+            cds_group_id,
+            members!inner (
+                state_code,
+                full_name
+            )
+        )
+      `
+    )
+    .eq('memberships.cds_group_id', groupId)
+    .or(
+      `billing_period.eq.${billingPeriod},and(due_date.gte.${monthStart},due_date.lt.${nextMonthStart})`
+    );
+
+  if (obligationError) throw obligationError;
+
+  const paidByObligation = new Map();
+  const obligationIds = (obligations || []).map((item) => item.id);
+  if (obligationIds.length > 0) {
+    const { data, error } = await supabase
+      .from('payment_allocations')
+      .select('obligation_id, amount_allocated')
+      .in('obligation_id', obligationIds);
+
+    if (error) throw error;
+
+    for (const item of data || []) {
+      const prev = paidByObligation.get(item.obligation_id) ?? 0n;
+      paidByObligation.set(item.obligation_id, prev + toKobo(item.amount_allocated));
+    }
+  }
+
+  const members = aggregateMonthlyDefaulters(obligations || [], paidByObligation);
+  const totalOutstandingKobo = members.reduce(
+    (sum, m) => sum + toKobo(m.outstandingBalance),
+    0n
+  );
+
+  return {
+    period: month,
+    totalDefaulters: members.length,
+    totalOutstanding: fromKobo(totalOutstandingKobo),
+    members,
+  };
+}

@@ -53,11 +53,10 @@ async function findActiveSingularRoleHolder({ groupId, role, membershipId }) {
 // Who may assign which system role (non-transfer grants only):
 //   - admin role: Platform Admin only
 //   - president: Platform Admin or Admin
-//   - vice_president: Platform Admin, Admin, or President
-//   - secretary/treasurer/payment_recorder/pro: Platform Admin, Admin, or
-//     President
-//   - viewer: Platform Admin, Admin, President, or Vice President
-//   - any other role (direct service calls): cannot assign
+//   - vice_president/secretary/treasurer/payment_recorder/pro/viewer:
+//     Platform Admin, Admin, or President
+//   - any other role (incl. Vice President and direct service calls with a
+//     non-privileged actor role): cannot assign
 // Taken singular roles are handled separately: only Platform Admin/Admin
 // may reassign them (see grantGroupAdminRole); everyone else must transfer.
 export function assertActorCanAssignRole({ actorRole, actorIsPlatformAdmin = false, role }) {
@@ -97,15 +96,6 @@ export function assertActorCanAssignRole({ actorRole, actorIsPlatformAdmin = fal
       )
     ) {
       forbidden(`A President cannot assign the "${role}" role.`);
-    }
-    return;
-  }
-  if (actorRole === 'vice_president') {
-    if (role === 'vice_president') {
-      forbidden('Only a Platform Admin, Admin, or President can assign the "vice_president" role.');
-    }
-    if (role !== 'viewer') {
-      forbidden('A Vice President can only assign the "viewer" role.');
     }
     return;
   }
@@ -1511,8 +1501,8 @@ export async function revokeGroupAdminRole({
   }
 
   if (!actorIsPlatformAdmin) {
-    if (actorRole === 'vice_president' && target.role !== 'viewer') {
-      const err = new Error('A Vice President can only revoke the "viewer" role.');
+    if (actorRole !== 'admin' && actorRole !== 'president') {
+      const err = new Error('Your role cannot revoke administrative roles in this group.');
       err.statusCode = 403;
       throw err;
     }

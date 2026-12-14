@@ -110,6 +110,7 @@ async function callGeminiRaw({ contents, systemText, tools = null, jsonMode = fa
   if (!apiKey) {
     const err = new Error('GEMINI_API_KEY is not configured on the server.');
     err.statusCode = 503;
+    err.expose = true;
     throw err;
   }
 
@@ -131,23 +132,47 @@ async function callGeminiRaw({ contents, systemText, tools = null, jsonMode = fa
   }
   const payload = JSON.stringify(requestBody);
 
-  let response = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: payload,
-  });
+  const doFetch = async () => {
+    try {
+      return await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+      });
+    } catch (fetchError) {
+      // Network/DNS failures: log the cause server-side, surface a safe message.
+      console.error('Gemini request failed:', fetchError?.cause?.message || fetchError?.message);
+      const err = new Error('The AI service could not be reached. Please try again in a moment.');
+      err.statusCode = 503;
+      err.expose = true;
+      throw err;
+    }
+  };
+
+  let response = await doFetch();
 
   if (response.status === 503) {
     await new Promise((resolve) => setTimeout(resolve, 1000));
-    response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: payload,
-    });
+    response = await doFetch();
   }
 
   if (!response.ok) {
     const body = await response.text();
+    // Billing exhausted (402, e.g. prepaid credits at $0) / quota exhausted (429):
+    // retrying cannot help, and the raw provider body must not leak to clients.
+    // Surface a sanitized, exposed 503 so production does not mask it as a
+    // generic 500 (see error handler in server.js).
+    if (response.status === 402 || response.status === 429) {
+      console.error(`Gemini provider error (${response.status}): ${String(body).slice(0, 200)}`);
+      const err = new Error(
+        response.status === 402
+          ? 'The AI service is temporarily unavailable because its billing credits are depleted. Please try again later.'
+          : 'The AI service is temporarily unavailable due to its usage limit. Please try again in a moment.'
+      );
+      err.statusCode = 503;
+      err.expose = true;
+      throw err;
+    }
     const err = new Error(`Gemini provider error (${response.status}): ${body.slice(0, 200)}`);
     err.statusCode = 502;
     throw err;
@@ -327,12 +352,18 @@ function buildAiChatSystemPrompt(groupContext = {}) {
   const today = new Date().toISOString().slice(0, 10);
   const year = today.slice(0, 4);
   return `You are the conversational AI assistant inside an NYSC CDS Dues Management System.
-You are chatting with a group administrator. Classify the administrator's LATEST message into ONE intent and return ONLY valid JSON:
+You are chatting with a group administrator. Classify the administrator's LATEST message into one or more task intents and return ONLY valid JSON:
 {
-  "intent": "chat" | "clarify" | "register_members" | "record_payments" | "update_dues_status",
-  "reply": "message text prop for chat/clarify, otherwise null",
-  "entries": [ ...task entries for task intents, otherwise [] ]
+  "tasks": [
+    {
+      "intent": "chat" | "clarify" | "register_members" | "record_payments" | "update_dues_status",
+      "reply": "message text prop for chat/clarify, otherwise null",
+      "entries": [ ...task entries for task intents, otherwise [] ]
+    }
+  ]
 }
+
+Emit ONE task per distinct action in the message: a prompt that both registers a member and records their payment gets TWO tasks (["register_members", "record_payments"]), each with its own entries. Task order does not matter — the server executes registrations before payments/dues updates. If the message only asks a question or needs clarification, emit a single "chat"/"clarify" task; a question asked alongside an action may be an additional "chat" task.
 
 Use the conversation history to resolve follow-ups ("also register Feb for him", "same for AB/..", corrections). When a follow-up clearly continues an earlier task, emit the complete task entries for the latest instruction.
 
@@ -378,8 +409,12 @@ Return ONLY raw JSON with no markdown fences or commentary.`;
 }
 
 // Multi-turn chat: sends the conversation history (user/assistant messages)
-// to Gemini and classifies the latest user message. For task intents the
-// caller executes `entries`; for chat/clarify it sends `reply` back verbatim.
+// to Gemini and classifies the latest user message into one or more tasks.
+// For task intents the caller executes each task's `entries`; for
+// chat/clarify it sends `reply` back. Legacy single-intent responses
+// ({intent, reply, entries}) are wrapped into a one-element `tasks` list,
+// and the first task is also exposed as top-level intent/reply/entries for
+// backwards compatibility.
 export async function chatWithAiAssist(messages, groupContext = {}) {
   const contents = (messages || []).map((m) => ({
     role: m.role === 'assistant' ? 'model' : 'user',
@@ -398,7 +433,20 @@ export async function chatWithAiAssist(messages, groupContext = {}) {
     'record_payments',
     'update_dues_status',
   ];
-  if (!parsed || !validIntents.includes(parsed.intent)) {
+
+  const rawTasks = Array.isArray(parsed?.tasks)
+    ? parsed.tasks
+    : parsed?.intent
+      ? [{ intent: parsed.intent, reply: parsed.reply, entries: parsed.entries }]
+      : [];
+
+  const tasks = rawTasks.map((t) => ({
+    intent: t?.intent,
+    reply: typeof t?.reply === 'string' ? t.reply : null,
+    entries: Array.isArray(t?.entries) ? t.entries : [],
+  }));
+
+  if (tasks.length === 0 || tasks.some((t) => !validIntents.includes(t.intent))) {
     const err = new Error('AI could not determine a valid response. Please rephrase and try again.');
     err.statusCode = 502;
     throw err;
@@ -406,9 +454,10 @@ export async function chatWithAiAssist(messages, groupContext = {}) {
 
   return {
     provider: 'gemini',
-    intent: parsed.intent,
-    reply: typeof parsed.reply === 'string' ? parsed.reply : null,
-    entries: Array.isArray(parsed.entries) ? parsed.entries : [],
+    tasks,
+    intent: tasks[0].intent,
+    reply: tasks[0].reply,
+    entries: tasks[0].entries,
   };
 }
 

@@ -125,14 +125,12 @@ test('assertActorCanAssignRole enforces who may assign each system role', () => 
   ok('president', 'viewer');
   denied('president', 'president');
   denied('president', 'admin');
-  // Vice President: viewer only.
-  ok('vice_president', 'viewer');
-  denied('vice_president', 'vice_president');
-  denied('vice_president', 'secretary');
-  denied('vice_president', 'pro');
-  // Other roles: nothing.
-  denied('treasurer', 'viewer');
-  denied('viewer', 'viewer');
+  // Vice President and every other non-assigner role: nothing, not even viewer.
+  for (const actorRole of ['vice_president', 'secretary', 'treasurer', 'payment_recorder', 'pro', 'viewer']) {
+    for (const role of ['admin', 'president', 'vice_president', 'secretary', 'treasurer', 'payment_recorder', 'pro', 'viewer']) {
+      denied(actorRole, role);
+    }
+  }
   // No role selected: position assignment is rejected outright.
   assert.throws(
     () => assertActorCanAssignRole({ actorRole: 'admin', role: null }),

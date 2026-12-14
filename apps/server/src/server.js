@@ -133,8 +133,9 @@ app.use((err, req, res, next) => {
     (err?.code === '23505' ? 409 : err?.code === 'P0001' || err?.code === '22P02' ? 400 : 500);
 
   const isProduction = process.env.NODE_ENV === 'production';
-  const safeMessage =
-    statusCode >= 500 && isProduction
+  const safeMessage = err?.expose
+    ? err.message // Sanitized, client-safe messages (e.g. AI provider billing/quota) pass through.
+    : statusCode >= 500 && isProduction
       ? 'An unexpected internal server error occurred.'
       : err?.message || 'An unexpected error occurred.';
 

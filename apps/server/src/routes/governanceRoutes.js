@@ -37,7 +37,7 @@ router.get(
 router.post(
   '/groups/:groupId/leadership',
   authenticateUser,
-  authorizeGroupRole('admin', 'president', 'vice_president'),
+  authorizeGroupRole('admin', 'president'),
   assignLeadershipController
 );
 
@@ -57,7 +57,9 @@ router.post(
     'vice_president',
     'secretary',
     'treasurer',
-    'payment_recorder'
+    'payment_recorder',
+    'pro',
+    'viewer'
   ),
   transferLeadershipController
 );
@@ -81,14 +83,14 @@ router.get(
 router.post(
   '/groups/:groupId/admins',
   authenticateUser,
-  authorizeGroupRole('admin', 'president', 'vice_president'),
+  authorizeGroupRole('admin', 'president'),
   grantGroupAdminController
 );
 
 router.patch(
   '/groups/:groupId/admins/:adminId/revoke',
   authenticateUser,
-  authorizeGroupRole('admin', 'president', 'vice_president'),
+  authorizeGroupRole('admin', 'president'),
   revokeGroupAdminController
 );
 
@@ -101,7 +103,9 @@ router.post(
     'vice_president',
     'secretary',
     'treasurer',
-    'payment_recorder'
+    'payment_recorder',
+    'pro',
+    'viewer'
   ),
   transferGroupAdminController
 );
@@ -109,7 +113,16 @@ router.post(
 router.get(
   '/groups/:groupId/audit-logs',
   authenticateUser,
-  authorizeGroupRole('admin', 'president', 'vice_president', 'secretary', 'treasurer', 'viewer', 'pro'),
+  authorizeGroupRole(
+    'admin',
+    'president',
+    'vice_president',
+    'secretary',
+    'treasurer',
+    'payment_recorder',
+    'viewer',
+    'pro'
+  ),
   getGroupAuditLogsController
 );
 
