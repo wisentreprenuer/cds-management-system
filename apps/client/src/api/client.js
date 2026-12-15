@@ -137,6 +137,8 @@ export const api = {
   // Platform Super Admin
   getPlatformGroups: () => apiRequest('/api/platform/groups'),
   getPublicLookupAnalytics: () => apiRequest('/api/platform/analytics/public-lookups'),
+  getPlatformAnalytics: () => apiRequest('/api/platform/analytics', { fresh: true }),
+  recordActivity: (body) => apiRequest('/api/analytics/activity', { method: 'POST', body }),
   createPlatformGroup: (body) => apiRequest('/api/platform/groups', { method: 'POST', body }),
 
   // Dashboard & Analytics

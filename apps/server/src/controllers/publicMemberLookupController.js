@@ -1,10 +1,20 @@
 import { findMemberForPublicLookup } from '../services/publicMemberLookupService.js';
+import {
+  hashIpAddress,
+  recordActivityEvent,
+} from '../services/platformAnalyticsService.js';
 
 export async function publicMemberLookupController(req, res, next) {
   try {
-    const { stateCode, lastFourDigits } = req.body;
+    const { stateCode, lastFourDigits } = req.body ?? {};
 
     if (typeof stateCode !== 'string' || !stateCode.trim()) {
+      await recordActivityEvent({
+        eventType: 'lookup_invalid_format',
+        success: false,
+        failureReason: 'missing_state_code',
+        metadata: { endpoint: 'public_lookup' },
+      });
       return res.status(400).json({
         status: 'error',
         message: 'State Code is required.',
@@ -12,13 +22,23 @@ export async function publicMemberLookupController(req, res, next) {
     }
 
     if (typeof lastFourDigits !== 'string' || !/^\d{4}$/.test(lastFourDigits)) {
+      await recordActivityEvent({
+        eventType: 'lookup_invalid_format',
+        success: false,
+        failureReason: 'invalid_last_four',
+        metadata: { endpoint: 'public_lookup' },
+      });
       return res.status(400).json({
         status: 'error',
         message: 'Exactly four digits are required for confirmation.',
       });
     }
 
-    const result = await findMemberForPublicLookup({ stateCode, lastFourDigits });
+    const result = await findMemberForPublicLookup({
+      stateCode,
+      lastFourDigits,
+      ipHash: hashIpAddress(req),
+    });
 
     return res.status(200).json({
       status: 'success',

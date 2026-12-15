@@ -5,6 +5,7 @@ import {
   getPlatformGroupsController,
   createPlatformGroupController,
   getPublicLookupAnalyticsController,
+  getPlatformAnalyticsController,
 } from '../controllers/platformController.js';
 
 const router = Router();
@@ -16,6 +17,13 @@ router.get(
   authenticateUser,
   requirePlatformAdmin,
   getPublicLookupAnalyticsController
+);
+
+router.get(
+  '/platform/analytics',
+  authenticateUser,
+  requirePlatformAdmin,
+  getPlatformAnalyticsController
 );
 
 router.post(

@@ -3,6 +3,7 @@ import {
   onboardCdsGroup,
   getPublicLookupAnalytics,
 } from '../services/platformService.js';
+import { getPlatformAnalytics } from '../services/platformAnalyticsService.js';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -25,6 +26,19 @@ export async function getPublicLookupAnalyticsController(req, res, next) {
     return res.status(200).json({
       status: 'success',
       message: 'Public lookup analytics retrieved successfully.',
+      data: analytics,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getPlatformAnalyticsController(req, res, next) {
+  try {
+    const analytics = await getPlatformAnalytics();
+    return res.status(200).json({
+      status: 'success',
+      message: 'Platform analytics retrieved successfully.',
       data: analytics,
     });
   } catch (error) {

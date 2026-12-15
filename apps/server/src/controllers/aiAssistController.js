@@ -5,8 +5,35 @@ import {
   runAiAssistChat,
   reverseAiAssistAction,
 } from '../services/aiAssistService.js';
+import {
+  classifyAiFailure,
+  recordActivityEvent,
+} from '../services/platformAnalyticsService.js';
+
+// Best-effort AI usage analytics for the Platform Admin view.
+async function trackAiAssistCall({ req, endpoint, startedAt, result = null, error = null }) {
+  const intents = new Set();
+  if (result?.intent) intents.add(result.intent);
+  for (const task of result?.tasks || []) {
+    if (task?.intent) intents.add(task.intent);
+  }
+  await recordActivityEvent({
+    eventType: 'ai_assist_call',
+    actorId: req.user?.id ?? null,
+    cdsGroupId: req.params?.groupId ?? null,
+    success: !error,
+    failureReason: error ? classifyAiFailure(error) : null,
+    durationMs: Math.round(performance.now() - startedAt),
+    metadata: {
+      endpoint,
+      intents: [...intents],
+      confirmed: req.body?.confirmed === true,
+    },
+  });
+}
 
 export async function aiParseBulkPaymentController(req, res, next) {
+  const startedAt = performance.now();
   try {
     const { groupId } = req.params;
     const { text, provider, paymentMethod = 'bank_transfer' } = req.body;
@@ -32,17 +59,21 @@ export async function aiParseBulkPaymentController(req, res, next) {
       paymentMethod,
     });
 
+    await trackAiAssistCall({ req, endpoint: 'ai-parse', startedAt });
+
     return res.status(200).json({
       status: 'success',
       message: 'Payment text parsed and validated. Review before approving execution.',
       data: preview,
     });
   } catch (error) {
+    await trackAiAssistCall({ req, endpoint: 'ai-parse', startedAt, error });
     next(error);
   }
 }
 
 export async function aiExecuteBulkPaymentController(req, res, next) {
+  const startedAt = performance.now();
   try {
     const { groupId } = req.params;
     const { items } = req.body;
@@ -60,17 +91,26 @@ export async function aiExecuteBulkPaymentController(req, res, next) {
       recordedBy: req.user.id,
     });
 
+    await trackAiAssistCall({
+      req,
+      endpoint: 'ai-execute',
+      startedAt,
+      result: { intent: 'record_payments' },
+    });
+
     return res.status(200).json({
       status: 'success',
       message: `Bulk payment execution completed (${result.succeededCount} succeeded, ${result.failedCount} failed).`,
       data: result,
     });
   } catch (error) {
+    await trackAiAssistCall({ req, endpoint: 'ai-execute', startedAt, error });
     next(error);
   }
 }
 
 export async function aiAssistRunController(req, res, next) {
+  const startedAt = performance.now();
   try {
     const { groupId } = req.params;
     const { text, paymentMethod = 'bank_transfer' } = req.body;
@@ -97,6 +137,8 @@ export async function aiAssistRunController(req, res, next) {
       paymentMethod,
     });
 
+    await trackAiAssistCall({ req, endpoint: 'ai-assist-run', startedAt, result });
+
     const actionNoun =
       result.intent === 'register_members'
         ? 'member registration(s)'
@@ -110,11 +152,13 @@ export async function aiAssistRunController(req, res, next) {
       data: result,
     });
   } catch (error) {
+    await trackAiAssistCall({ req, endpoint: 'ai-assist-run', startedAt, error });
     next(error);
   }
 }
 
 export async function aiAssistChatController(req, res, next) {
+  const startedAt = performance.now();
   try {
     const {
       messages,
@@ -174,17 +218,31 @@ export async function aiAssistChatController(req, res, next) {
       recentActions: Array.isArray(recentActions) ? recentActions.slice(-10) : [],
     });
 
+    await trackAiAssistCall({
+      req,
+      endpoint: isConfirmMode ? 'ai-assist-chat-confirm' : 'ai-assist-chat',
+      startedAt,
+      result,
+    });
+
     return res.status(200).json({
       status: 'success',
       message: result.reply,
       data: result,
     });
   } catch (error) {
+    await trackAiAssistCall({
+      req,
+      endpoint: req.body?.confirmed === true ? 'ai-assist-chat-confirm' : 'ai-assist-chat',
+      startedAt,
+      error,
+    });
     next(error);
   }
 }
 
 export async function aiAssistReverseController(req, res, next) {
+  const startedAt = performance.now();
   try {
     const { groupId } = req.params;
     const { intent, paymentId, stateCode } = req.body || {};
@@ -198,12 +256,20 @@ export async function aiAssistReverseController(req, res, next) {
       stateCode,
     });
 
+    await trackAiAssistCall({
+      req,
+      endpoint: 'ai-assist-reverse',
+      startedAt,
+      result: { intent },
+    });
+
     return res.status(200).json({
       status: 'success',
       message: 'Action reversed successfully.',
       data: result,
     });
   } catch (error) {
+    await trackAiAssistCall({ req, endpoint: 'ai-assist-reverse', startedAt, error });
     next(error);
   }
 }

@@ -15,6 +15,8 @@ import authRoutes from './routes/authRoutes.js';
 import monthlyDueRoutes from './routes/monthlyDueRoutes.js';
 import governanceRoutes from './routes/governanceRoutes.js';
 import platformRoutes from './routes/platformRoutes.js';
+import activityRoutes from './routes/activityRoutes.js';
+import { recordActivityEvent } from './services/platformAnalyticsService.js';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -46,6 +48,21 @@ app.use((req, res, next) => {
     if (durationMs >= 200) {
       console.log(`[perf] ${req.method} ${req.originalUrl} ${res.statusCode} ${durationMs}ms`);
     }
+    // Platform analytics: record 5xx errors and slow requests (best-effort).
+    if (res.statusCode >= 500 || durationMs >= 3000) {
+      void recordActivityEvent({
+        eventType: res.statusCode >= 500 ? 'api_error' : 'api_slow_request',
+        actorId: req.user?.id ?? null,
+        success: res.statusCode < 500,
+        failureReason: res.statusCode >= 500 ? `http_${res.statusCode}` : null,
+        durationMs,
+        metadata: {
+          method: req.method,
+          path: String(req.originalUrl || req.path || '').split('?')[0].slice(0, 200),
+          status: res.statusCode,
+        },
+      });
+    }
   });
   next();
 });
@@ -58,6 +75,7 @@ app.use('/api', authRoutes);
 app.use('/api', monthlyDueRoutes);
 app.use('/api', governanceRoutes);
 app.use('/api', platformRoutes);
+app.use('/api', activityRoutes);
 
 app.get('/api', (req, res) => {
   res.json({

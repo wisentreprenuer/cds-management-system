@@ -224,6 +224,12 @@ export async function initAuth() {
     if (event === 'PASSWORD_RECOVERY') {
       authState.needsPasswordSetup = true;
     }
+    if (event === 'SIGNED_IN') {
+      // Platform analytics: record the login (best-effort, once per sign-in).
+      setTimeout(() => {
+        void api.recordActivity({ eventType: 'user_login' }).catch(() => {});
+      }, 0);
+    }
     const prevUserId = authState.user?.id || null;
     const nextUserId = nextSession?.user?.id || null;
     authState.user = nextSession?.user ?? null;

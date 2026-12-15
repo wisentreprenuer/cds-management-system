@@ -13,7 +13,10 @@ async function recordPublicLookupEvent(event) {
   }
 }
 
-export async function findMemberForPublicLookup({ stateCode, lastFourDigits }) {
+export async function findMemberForPublicLookup({ stateCode, lastFourDigits, ipHash = null }) {
+  const startedAt = performance.now();
+  const durationMs = () => Math.round(performance.now() - startedAt);
+
   if (typeof stateCode !== 'string' || !stateCode.trim()) {
     throw new Error('State Code is required.');
   }
@@ -33,6 +36,8 @@ export async function findMemberForPublicLookup({ stateCode, lastFourDigits }) {
       state_code: normalizedStateCode,
       lookup_success: false,
       failure_reason: 'not_found',
+      duration_ms: durationMs(),
+      ip_hash: ipHash,
     });
     throw new Error('Corp Member not found.');
   }
@@ -45,6 +50,8 @@ export async function findMemberForPublicLookup({ stateCode, lastFourDigits }) {
       state_code: member.state_code,
       lookup_success: false,
       failure_reason: 'invalid_confirmation',
+      duration_ms: durationMs(),
+      ip_hash: ipHash,
     });
     throw new Error('Invalid Call-up Number confirmation.');
   }
@@ -83,6 +90,8 @@ export async function findMemberForPublicLookup({ stateCode, lastFourDigits }) {
       state_code: member.state_code,
       lookup_success: false,
       failure_reason: 'no_membership',
+      duration_ms: durationMs(),
+      ip_hash: ipHash,
     });
     throw new Error('No CDS membership found for this member.');
   }
@@ -220,6 +229,9 @@ export async function findMemberForPublicLookup({ stateCode, lastFourDigits }) {
     state_code: member.state_code,
     lookup_success: true,
     failure_reason: null,
+    duration_ms: durationMs(),
+    ip_hash: ipHash,
+    lookup_outcome: totals.outstandingBalance <= 0n ? 'cleared' : 'owing',
   });
 
   return {

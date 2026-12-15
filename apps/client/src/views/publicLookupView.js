@@ -12,6 +12,10 @@ import { downloadMemberStatementPdf } from '../utils/pdfReports.js';
 import { bindPublicHeaderEvents, renderPublicHeader } from '../components/publicHeader.js';
 
 export function renderPublicLookupView(container, { embedded = false } = {}) {
+  // Platform analytics funnel: record this page view (best-effort).
+  void api
+    .recordActivity({ eventType: 'lookup_page_view', source: embedded ? 'embedded' : 'public' })
+    .catch(() => {});
   if (embedded) {
     container.innerHTML = `
       <div class="space-y-6">
