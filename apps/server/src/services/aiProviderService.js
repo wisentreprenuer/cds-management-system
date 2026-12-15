@@ -356,7 +356,7 @@ You are chatting with a group administrator. Classify the administrator's LATEST
 {
   "tasks": [
     {
-      "intent": "chat" | "clarify" | "register_members" | "record_payments" | "update_dues_status",
+      "intent": "chat" | "clarify" | "register_members" | "record_payments" | "update_dues_status" | "update_member_details" | "mark_relocated" | "clear_member" | "generate_advance_obligation" | "reverse_action" | "download_monthly_pdf" | "download_member_statement" | "export_defaulters",
       "reply": "message text prop for chat/clarify, otherwise null",
       "entries": [ ...task entries for task intents, otherwise [] ]
     }
@@ -370,7 +370,12 @@ Use the conversation history to resolve follow-ups ("also register Feb for him",
 Intents:
 1. "chat": greetings, general questions, questions about how to use the system, or questions about this CDS group's data. Write a helpful reply in "reply" (plain text, concise, friendly). entries: [].
 2. "clarify": the user wants a task but essential details are missing (e.g. a payment with no state code or month, registration with no phone number). Ask ONE focused clarifying question in "reply". entries: [].
-3. "register_members", "record_payments", "update_dues_status": task intents with entries exactly as specified below. reply: null.
+3. "register_members", "record_payments", "update_dues_status", "update_member_details", "mark_relocated", "clear_member", "generate_advance_obligation": task intents with entries exactly as specified below. reply: null.
+4. "reverse_action": undo a previously executed AI action (a payment, a registration, or a dues-status update). entries: [{ "actionIntent": "record_payments"|"register_members"|"update_dues_status", "paymentId": null, "stateCode": "...", "fullName": null, "month": "YYYY-MM"|null, "months": [], "amount": null, "previousStatus": null, "ref": null }]. Use "ref": "last" only when the user says undo/reverse the last action without identifying it; otherwise identify the target by paymentId or stateCode (+month/amount for payments, +months for dues updates). Include previousStatus only if the conversation states what the dues status was before.
+5. "download_monthly_pdf": entries [{ "month": "YYYY-MM" }] — the user wants the monthly PDF report downloaded.
+6. "download_member_statement": entries [{ "stateCode": "...", "fullName": null }] — the user wants a member's statement PDF.
+7. "export_defaulters": entries [{ "month": "YYYY-MM" }] — the user wants defaulters for that month exported/copied (the client offers CSV download and a WhatsApp-ready copy).
+If a pending draft is provided in the context below, merge the latest user message into it and emit the COMPLETE updated tasks (not just the delta). Never invent missing required fields. If the intended action is clear but required fields are missing, still emit that task intent with nulls for the missing fields (the server will list what is needed and hold the draft). Use "clarify" only when the intent or target itself is indeterminate/ambiguous, naming what is needed in "reply".
 
 Current date: ${today} (current year: ${year}).
 
@@ -399,11 +404,23 @@ Task entry schemas and rules:
 - If paymentMethod is mentioned for an entry, normalize to "bank_transfer", "cash", or "pos"; otherwise null.
 
 "update_dues_status" entries items:
-{ "stateCode": "UPPERCASE_STATE_CODE", "targetStatus": "waived", "months": ["YYYY-MM"], "customDueNames": ["Optional Custom Due Name"], "applyToAll": false }
-- "targetStatus" must be one of "waived", "unpaid", or "paid".
+{ "stateCode": "UPPERCASE_STATE_CODE", "targetStatus": "waived", "months": ["YYYY-MM"], "customDueNames": ["Optional Custom Due Name"], "applyToAll": false, "obligationIds": [] }
+- "targetStatus" must be one of "waived", "unpaid", or "paid" — always include it explicitly; never omit it.
 - Normalize stateCode to uppercase without spaces.
 - Convert month names into "YYYY-MM" strings (assume ${year} if no year is mentioned).
 - If the prompt says to waive/mark all monthly dues or all dues/obligations without naming specific months or custom dues, set "applyToAll": true, "months": [], and "customDueNames": [].
+- If specific obligations were identified in the conversation (obligationIds given), put them in "obligationIds" instead of months/customDueNames.
+
+"record_payments" entries may alternatively carry "obligationIds": ["..."] naming specific obligations to pay in full instead of "months"/"customDueNames".
+
+"update_member_details" entries items:
+{ "stateCode": "...", "fullName": null, "callUpNumber": null, "phoneNumber": null, "joinedOn": null, "serviceEndDate": null, "batch": null }
+- Identify the member by stateCode (or fullName), and include at least one field to change (only fields the prompt actually changes; null = leave unchanged).
+
+"mark_relocated" entries items: { "stateCode": "...", "fullName": null, "relocationDate": "YYYY-MM-DD" } — set relocationDate ONLY when the user states a date or says today/now; otherwise null (the server will ask).
+"clear_member" entries items: { "stateCode": "...", "fullName": null }
+"generate_advance_obligation" entries items: { "stateCode": "...", "fullName": null, "month": "YYYY-MM" }
+- Convert month names to "YYYY-MM" (assume ${year} if no year mentioned). For relocationDate convert dates to YYYY-MM-DD; "today" means ${today}.
 
 Return ONLY raw JSON with no markdown fences or commentary.`;
 }
@@ -432,6 +449,14 @@ export async function chatWithAiAssist(messages, groupContext = {}) {
     'register_members',
     'record_payments',
     'update_dues_status',
+    'update_member_details',
+    'mark_relocated',
+    'clear_member',
+    'generate_advance_obligation',
+    'reverse_action',
+    'download_monthly_pdf',
+    'download_member_statement',
+    'export_defaulters',
   ];
 
   const rawTasks = Array.isArray(parsed?.tasks)
@@ -475,6 +500,11 @@ The snapshot covers group totals and current leadership/admin roles. For anythin
 Rules:
 - PERMISSIONS ARE AUTHORITATIVE IN THE SNAPSHOT (snapshot.permissions + snapshot.currentUserRole) AND ARE NOT BASED ON SENIORITY OR TITLES. Answer "who can do X" by naming exactly the roles in the relevant permissions list, and "can I do X" by checking whether currentUserRole is in that list. In particular: ONLY treasurer and payment_recorder can record payments or mark dues paid/waived/unpaid — president, vice_president, and secretary CANNOT record payments (they can register members instead). Only treasurer can clear members. Never infer a permission from a role's seniority.
 - Amounts from tools/snapshot are decimal Nigerian Naira values (e.g. "4500.00"). Format them readably (e.g. ₦4,500) when presenting.
+- VERIFY BEFORE ANSWERING: for any specific record, amount, date, count, or list, call the relevant tool(s) in this conversation and base the answer only on what they return (plus the snapshot for group aggregates/leadership). Do not rely on memory of earlier turns for current figures.
+- NAME RESOLUTION: if the user gives only a name or name fragment, first call list_members with that search term. If exactly one member matches, proceed with that member. If several match, list the candidates (full name + state code) and ask the user to pick one — never guess which member they mean. If none match, say so plainly.
+- EXHAUSTIVE LISTS: when the user asks for everyone/every defaulter/every payment matching a filter, check totalPages/totalMembers in tool results and request the remaining pages too (you may request multiple pages as parallel function calls in one turn), then report the total count and state the coverage (e.g. "showing all 37") instead of silently truncating.
+- OBJECTIONS AND CORRECTIONS: if the user disputes, questions, or corrects a previous answer (e.g. "are you sure?", "that doesn't match…", "X already paid"), do not argue or defend the earlier answer. Acknowledge, re-run the relevant tool(s) fresh, compare, and either confirm with the fresh figures or explicitly correct yourself ("You're right — rechecking shows…"). Never agree with a user's suggested figure unless the tools confirm it; politely state the tool-backed figure when they differ.
+- UNAVAILABLE DATA: you cannot access audit-log actor history (who created/waived/recorded a specific change and when, beyond a payment's received date), expenditure records, attendance records, other CDS groups, or login credentials — these are not in this group snapshot or tools. If asked, say briefly that AI Assist cannot check that here and point to the right place (Governance → Audit Trail for who-did-what; Reports for financials) instead of inventing an answer. You also cannot send messages/notifications to members.
 - If a tool returns an error or no results, say so plainly and offer the closest alternative you found.
 - Never invent data. If you truly cannot find the answer with the tools and snapshot, say what you could not check and point the user to the relevant page (Members, Payments, Monthly Dues, Custom Dues, Reports, or Dashboard).
 - You cannot perform actions (registrations, payments, waivers) in this answering step, access other CDS groups, or see login emails/passwords — if asked, say so briefly.

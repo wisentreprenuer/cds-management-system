@@ -14,6 +14,8 @@ export async function renderPaymentsView(container, group) {
     page: 1,
     limit: 20,
     stateCode: '',
+    search: '',
+    paymentMethod: '',
   };
 
   container.innerHTML = `
@@ -108,11 +110,49 @@ export async function renderPaymentsView(container, group) {
           : ''
       }
 
+      <form id="payments-search-form" class="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+        <div class="min-w-[220px] flex-1">
+          <label for="payment-search-input" class="block text-xs font-medium text-slate-600">Search Payments</label>
+          <input id="payment-search-input" type="search" placeholder="State code, name or reference…" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+        </div>
+        <div>
+          <label for="payment-method-filter" class="block text-xs font-medium text-slate-600">Method</label>
+          <select id="payment-method-filter" class="mt-1 block rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+            <option value="">All methods</option>
+            <option value="bank_transfer">Bank Transfer</option>
+            <option value="cash">Cash</option>
+            <option value="pos">POS</option>
+          </select>
+        </div>
+        <button type="submit" class="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 shadow-xs transition-colors">
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8" /><path stroke-linecap="round" stroke-linejoin="round" d="m21 21-4.3-4.3" /></svg>
+          Search
+        </button>
+        <button id="payments-search-clear-btn" type="button" class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Clear</button>
+      </form>
+
       <div id="payments-history-container"></div>
     </div>
   `;
 
   const historyContainer = container.querySelector('#payments-history-container');
+
+  container.querySelector('#payments-search-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    state.search = container.querySelector('#payment-search-input').value.trim();
+    state.paymentMethod = container.querySelector('#payment-method-filter').value;
+    state.page = 1;
+    await loadPayments();
+  });
+
+  container.querySelector('#payments-search-clear-btn')?.addEventListener('click', async () => {
+    container.querySelector('#payment-search-input').value = '';
+    container.querySelector('#payment-method-filter').value = '';
+    state.search = '';
+    state.paymentMethod = '';
+    state.page = 1;
+    await loadPayments();
+  });
 
   if (canRecord) {
     const form = container.querySelector('#record-payment-form');
@@ -428,7 +468,8 @@ export async function renderPaymentsView(container, group) {
         if (memberStatusEl) {
           const outstandingClass = totalOutstanding > 0 ? 'text-rose-700' : 'text-emerald-700';
           const memberName = res.data.member?.fullName || '';
-          memberStatusEl.innerHTML = `<span class="block text-emerald-700 font-medium">✓ ${memberName ? `<strong>${escapeHtml(memberName)}</strong> ` : ''}(${escapeHtml(verifiedMemberCode)}) — Registered in this CDS group</span><span class="block ${outstandingClass} font-semibold">Total Outstanding: ${escapeHtml(formatNaira(totalOutstanding))}</span>`;
+          const clearedAt = res.data.member?.clearedAt || null;
+          memberStatusEl.innerHTML = `<span class="block text-emerald-700 font-medium">✓ ${memberName ? `<strong>${escapeHtml(memberName)}</strong> ` : ''}(${escapeHtml(verifiedMemberCode)})${clearedAt ? ` · <span class="font-semibold">Cleared (${escapeHtml(formatDate(clearedAt))})</span>` : ''}</span><span class="block ${outstandingClass} font-semibold">Total Outstanding: ${escapeHtml(formatNaira(totalOutstanding))}</span>`;
         }
         renderFilteredObligations();
         return true;
@@ -436,10 +477,14 @@ export async function renderPaymentsView(container, group) {
         verifiedMemberCode = null;
         loadedUnpaidObligations = [];
         loadedMonthlyPeriods = new Set();
+        const isNotRegistered = /not found|does not belong/i.test(error.message || '');
+        const displayMessage = isNotRegistered
+          ? `${code} is not registered in this CDS group.`
+          : error.message;
         if (memberStatusEl) {
-          memberStatusEl.innerHTML = `<span class="text-rose-700 font-medium">✕ ${escapeHtml(error.message)}</span>`;
+          memberStatusEl.innerHTML = `<span class="text-rose-700 font-medium">✕ ${escapeHtml(displayMessage)}</span>`;
         }
-        previewBox.innerHTML = `<span class="text-rose-700">${escapeHtml(error.message)}</span>`;
+        previewBox.innerHTML = `<span class="text-rose-700">${escapeHtml(displayMessage)}</span>`;
         return false;
       } finally {
         if (loadDuesBtn) loadDuesBtn.disabled = false;
@@ -600,7 +645,11 @@ export async function renderPaymentsView(container, group) {
       const { payments, pagination } = res.data;
 
       if (!payments.length) {
-        historyContainer.innerHTML = renderEmpty('No payments found.');
+        historyContainer.innerHTML = renderEmpty(
+          state.search || state.paymentMethod
+            ? 'No payments found matching your search.'
+            : 'No payments found.'
+        );
         return;
       }
 

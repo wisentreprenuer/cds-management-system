@@ -23,7 +23,7 @@ export async function getMemberFinancialSummary({ groupId, stateCode }) {
   // 2. Find the member's CDS membership.
   const { data: memberships, error: membershipError } = await supabase
     .from('memberships')
-    .select('id, cds_group_id, status, joined_on, left_on')
+    .select('id, cds_group_id, status, joined_on, left_on, cleared_at')
     .eq('member_id', member.id)
     .eq('cds_group_id', groupId)
     .order('joined_on', { ascending: false });
@@ -174,6 +174,7 @@ export async function getMemberFinancialSummary({ groupId, stateCode }) {
       stateCode: member.state_code,
       fullName: member.full_name,
       membershipStatus: membership.status,
+      clearedAt: membership.cleared_at || null,
     },
     obligations: obligationSummary,
     payments: paymentSummary,
@@ -186,6 +187,8 @@ export async function getGroupPayments({
   limit = 20,
   stateCode,
   hasUnappliedCredit = false,
+  search = '',
+  paymentMethod = '',
 }) {
   const start = (page - 1) * limit;
   const end = start + limit - 1;
@@ -218,6 +221,36 @@ export async function getGroupPayments({
 
   if (stateCode && stateCode.trim()) {
     query = query.eq('memberships.members.state_code', stateCode.trim().toUpperCase());
+  }
+
+  if (paymentMethod && paymentMethod.trim()) {
+    query = query.eq('payment_method', paymentMethod.trim());
+  }
+
+  if (search && search.trim()) {
+    const term = search.trim().replace(/[%_,()]/g, '');
+    if (term) {
+      // Match members by state code/name in this group, plus payment reference.
+      const { data: memberRows } = await supabase
+        .from('members')
+        .select('id')
+        .or(`state_code.ilike.%${term}%,full_name.ilike.%${term}%`);
+      let membershipIds = [];
+      if (memberRows?.length) {
+        const { data: membershipRows } = await supabase
+          .from('memberships')
+          .select('id')
+          .eq('cds_group_id', groupId)
+          .in(
+            'member_id',
+            memberRows.map((m) => m.id)
+          );
+        membershipIds = [...new Set((membershipRows || []).map((m) => m.id))];
+      }
+      query = query.or(
+        `reference.ilike.%${term}%${membershipIds.length ? `,membership_id.in.(${membershipIds.join(',')})` : ''}`
+      );
+    }
   }
 
   if (!hasUnappliedCredit) {

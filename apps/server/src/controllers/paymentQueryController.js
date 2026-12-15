@@ -50,7 +50,7 @@ export async function getFinancialSummary(req, res) {
 export async function getGroupPaymentsController(req, res, next) {
   try {
     const { groupId } = req.params;
-    const { page = '1', limit = '20', stateCode, hasUnappliedCredit } = req.query;
+    const { page = '1', limit = '20', stateCode, hasUnappliedCredit, search, paymentMethod } = req.query;
 
     const parsedPage = Number(page);
     const parsedLimit = Number(limit);
@@ -74,6 +74,8 @@ export async function getGroupPaymentsController(req, res, next) {
       limit: parsedLimit,
       stateCode,
       hasUnappliedCredit: hasUnappliedCredit === 'true',
+      search: search || '',
+      paymentMethod: paymentMethod || '',
     });
 
     return res.status(200).json({

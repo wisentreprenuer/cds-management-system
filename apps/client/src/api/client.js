@@ -136,6 +136,7 @@ export const api = {
 
   // Platform Super Admin
   getPlatformGroups: () => apiRequest('/api/platform/groups'),
+  getPublicLookupAnalytics: () => apiRequest('/api/platform/analytics/public-lookups'),
   createPlatformGroup: (body) => apiRequest('/api/platform/groups', { method: 'POST', body }),
 
   // Dashboard & Analytics
@@ -218,11 +219,13 @@ export const api = {
   // Payments & Allocations
   getPayments: (
     groupId,
-    { page = 1, limit = 20, stateCode = '', hasUnappliedCredit = false } = {}
+    { page = 1, limit = 20, stateCode = '', hasUnappliedCredit = false, search = '', paymentMethod = '' } = {}
   ) => {
     const params = new URLSearchParams({ page: String(page), limit: String(limit) });
     if (stateCode) params.set('stateCode', stateCode);
     if (hasUnappliedCredit) params.set('hasUnappliedCredit', 'true');
+    if (search) params.set('search', search);
+    if (paymentMethod) params.set('paymentMethod', paymentMethod);
     return apiRequest(`/api/groups/${groupId}/payments?${params.toString()}`);
   },
   getPaymentDetails: (groupId, paymentId) =>

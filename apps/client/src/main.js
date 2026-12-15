@@ -26,6 +26,7 @@ import { renderReportsView } from './views/reportsView.js';
 import { renderGovernanceView } from './views/governanceView.js';
 import { renderAiAssistView } from './views/aiAssistView.js';
 import { renderPlatformView } from './views/platformView.js';
+import { renderAnalyticsView } from './views/analyticsView.js';
 
 const app = document.getElementById('app');
 
@@ -246,6 +247,7 @@ const NAV_ICONS = {
     '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>',
   platform:
     '<path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/><path d="M10 6h4"/><path d="M10 10h4"/><path d="M10 14h4"/><path d="M10 18h4"/>',
+  analytics: '<path d="M4 20V10M12 20V4M20 20v-6"/><path d="M3 20h18"/>',
   lookup:
     '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><circle cx="11.5" cy="14.5" r="2.5"/><path d="M13.3 16.3 15 18"/>',
 };
@@ -273,6 +275,7 @@ const NAV_ITEMS = [
   { route: '#/reports', label: 'Reports', icon: 'reports' },
   { route: '#/governance', label: 'Leadership & Admin', icon: 'governance' },
   { route: '#/platform', label: 'Platform Admin', icon: 'platform', platformAdminOnly: true },
+  { route: '#/platform-analytics', label: 'Analytics', icon: 'analytics', platformAdminOnly: true },
   { route: '#/lookup', label: 'Check Report', icon: 'lookup' },
 ];
 
@@ -816,6 +819,15 @@ async function renderApp() {
       return;
     }
     await renderPlatformView(content);
+    return;
+  }
+
+  if (route === '#/platform-analytics') {
+    if (!authState.profile?.isPlatformAdmin) {
+      window.location.hash = '#/dashboard';
+      return;
+    }
+    await renderAnalyticsView(content);
     return;
   }
 

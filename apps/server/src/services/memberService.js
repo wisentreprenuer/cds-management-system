@@ -576,7 +576,7 @@ export async function updateMemberObligationStatus({
 
   const { data: membership, error: memberError } = await supabase
     .from('memberships')
-    .select('id, cds_group_id')
+    .select('id, cds_group_id, members!inner(state_code, full_name)')
     .eq('id', membershipId)
     .eq('cds_group_id', groupId)
     .maybeSingle();
@@ -590,7 +590,7 @@ export async function updateMemberObligationStatus({
 
   const { data: obligation, error: obError } = await supabase
     .from('payment_obligations')
-    .select('id, membership_id, amount_due, amount_waived, payment_allocations(id, amount_allocated)')
+    .select('id, membership_id, billing_period, due_date, amount_due, amount_waived, dues(name, due_type), payment_allocations(id, amount_allocated)')
     .eq('id', obligationId)
     .eq('membership_id', membershipId)
     .maybeSingle();
@@ -607,6 +607,10 @@ export async function updateMemberObligationStatus({
     (sum, a) => sum + toKobo(a.amount_allocated ?? 0, 'Allocated amount'),
     0n
   );
+  const preWaivedKobo = toKobo(obligation.amount_waived ?? 0, 'Waived amount');
+  const preOutstandingKobo = dueKobo - paidKobo - preWaivedKobo;
+  const previousStatus =
+    preOutstandingKobo <= 0n ? (paidKobo === 0n ? 'waived' : 'paid') : paidKobo > 0n ? 'partially_paid' : 'unpaid';
 
   if (status === 'waived') {
     if ((obligation.payment_allocations || []).length > 0) {
@@ -678,7 +682,16 @@ export async function updateMemberObligationStatus({
       action: 'obligation_status_updated',
       entity_type: 'payment_obligation',
       entity_id: obligationId,
-      new_values: { membership_id: membershipId, status },
+      old_values: { status: previousStatus, amount_waived: fromKobo(preWaivedKobo) },
+      new_values: {
+        membership_id: membershipId,
+        state_code: membership.members?.state_code || null,
+        full_name: membership.members?.full_name || null,
+        due_name: obligation.dues?.name || null,
+        billing_period: obligation.billing_period || null,
+        amount_due: fromKobo(dueKobo),
+        status,
+      },
     });
     if (auditError) {
       console.error('Failed to write audit log for obligation status update:', auditError.message);

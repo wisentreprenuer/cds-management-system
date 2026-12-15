@@ -170,7 +170,7 @@ export async function renderMembersView(container, group) {
     window.matchMedia('(max-width: 767px)').matches ||
     window.matchMedia('(pointer: coarse)').matches;
 
-  async function checkMemberOwing(code) {
+  async function checkMemberOwing(code, membershipId = null, clearedAt = null) {
     const trimmed = String(code || '').trim();
     if (!trimmed) {
       stmtResult.innerHTML = '';
@@ -186,32 +186,55 @@ export async function renderMembersView(container, group) {
         0
       );
 
+      const isOwing = totalOutstanding > 0;
       stmtResult.innerHTML = `
-        <div class="rounded-xl border ${totalOutstanding > 0 ? 'border-rose-200 bg-rose-50/70' : 'border-emerald-200 bg-emerald-50/70'} p-4 flex flex-wrap items-center justify-between gap-3">
-          <div class="space-y-1">
-            <div class="flex flex-wrap items-center gap-2">
-              <span class="font-bold text-slate-900">${escapeHtml(member.stateCode)}</span>
-              ${member.fullName ? `<span class="text-sm text-slate-600">${escapeHtml(member.fullName)}</span>` : ''}
-              ${statusBadge(member.membershipStatus)}
+        <div class="relative overflow-hidden rounded-2xl border ${isOwing ? 'border-rose-200 bg-rose-50/60' : 'border-emerald-200 bg-emerald-50/60'} bg-white shadow-xs">
+          <div class="p-4 sm:p-5">
+            <div class="flex items-start justify-between gap-3">
+              <p class="text-[11px] font-bold uppercase tracking-[0.14em] ${isOwing ? 'text-rose-600' : 'text-emerald-600'}">Search Result</p>
+              <button id="close-statement-result-btn" type="button" aria-label="Close search result" class="-mt-1 -mr-1 inline-flex h-7 w-7 items-center justify-center rounded-full text-slate-400 transition hover:bg-white/80 hover:text-slate-700">
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" d="M18 6 6 18M6 6l12 12" /></svg>
+              </button>
             </div>
-            <p class="text-xs ${totalOutstanding > 0 ? 'text-rose-800' : 'text-emerald-800'}">
+
+            <div class="mt-2 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+              <div class="min-w-0">
+                <h3 class="truncate text-lg font-bold leading-snug text-slate-900">${escapeHtml(member.fullName || member.stateCode)}</h3>
+                <div class="mt-1.5 flex flex-wrap items-center gap-2">
+                  <span class="inline-flex items-center rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 font-mono text-xs font-semibold text-slate-700">${escapeHtml(member.stateCode)}</span>
+                  ${statusBadge(member.membershipStatus)}
+                  ${
+                    member.clearedAt || clearedAt
+                      ? `<span class="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 ring-1 ring-inset ring-emerald-600/20">Cleared (${escapeHtml(formatDate(member.clearedAt || clearedAt))})</span>`
+                      : ''
+                  }
+                </div>
+              </div>
+              <div class="text-left sm:text-right">
+                <p class="text-[11px] font-bold uppercase tracking-[0.14em] ${isOwing ? 'text-rose-600' : 'text-emerald-600'}">
+                  ${isOwing ? 'Total Outstanding' : 'Not Owing'}
+                </p>
+                <p class="mt-0.5 text-2xl font-extrabold tabular-nums leading-none ${isOwing ? 'text-rose-700' : 'text-emerald-700'} sm:text-3xl">
+                  ${escapeHtml(formatNaira(totalOutstanding))}
+                </p>
+              </div>
+            </div>
+
+            <div class="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-dashed ${isOwing ? 'border-rose-200' : 'border-emerald-200'} pt-3">
+              <p class="flex items-center gap-1.5 text-xs font-medium ${isOwing ? 'text-rose-800' : 'text-emerald-800'}">
+                <span class="h-1.5 w-1.5 rounded-full ${isOwing ? 'bg-rose-500' : 'bg-emerald-500'}" aria-hidden="true"></span>
+                ${
+                  isOwing
+                    ? `Owing ${unpaid.length} unpaid due${unpaid.length === 1 ? '' : 's'}.`
+                    : 'All dues are settled — no outstanding balance.'
+                }
+              </p>
               ${
-                totalOutstanding > 0
-                  ? `Owing ${unpaid.length} unpaid due(s).`
-                  : 'All dues are settled — no outstanding balance.'
+                membershipId
+                  ? `<a href="#/members/${escapeHtml(membershipId)}" class="inline-flex items-center gap-1 text-xs font-semibold text-teal-700 transition hover:text-teal-900">View profile <span aria-hidden="true">→</span></a>`
+                  : ''
               }
-            </p>
-          </div>
-          <div class="flex items-center gap-4">
-            <div class="text-right">
-              <p class="text-[11px] font-semibold uppercase tracking-wide ${totalOutstanding > 0 ? 'text-rose-700' : 'text-emerald-700'}">
-                ${totalOutstanding > 0 ? 'Owing' : 'Not Owing'}
-              </p>
-              <p class="text-xl font-extrabold ${totalOutstanding > 0 ? 'text-rose-700' : 'text-emerald-700'}">
-                ${escapeHtml(formatNaira(totalOutstanding))}
-              </p>
             </div>
-            <button id="close-statement-result-btn" type="button" class="text-xs font-medium text-slate-500 hover:text-slate-800">Close</button>
           </div>
         </div>
       `;
@@ -344,7 +367,7 @@ export async function renderMembersView(container, group) {
         : null;
 
       if (matchedMember) {
-        checkMemberOwing(matchedMember.members.state_code);
+        checkMemberOwing(matchedMember.members.state_code, matchedMember.id, matchedMember.cleared_at);
       } else {
         stmtResult.innerHTML = '';
       }

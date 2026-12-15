@@ -122,7 +122,7 @@ export async function renderMemberDetailView(container, group, membershipId) {
               </div>
               <div>
                 <dt class="text-xs font-medium text-slate-500">Total Outstanding</dt>
-                <dd class="mt-0.5 font-semibold ${totalOutstanding > 0 ? 'text-rose-700' : 'text-emerald-700'}">${totalOutstanding > 0 ? escapeHtml(formatNaira(totalOutstanding)) : '₦0.00'}</dd>
+                <dd id="member-total-outstanding" class="mt-0.5 font-semibold ${totalOutstanding > 0 ? 'text-rose-700' : 'text-emerald-700'}">${totalOutstanding > 0 ? escapeHtml(formatNaira(totalOutstanding)) : '₦0.00'}</dd>
               </div>
               ${
                 d.left_on
@@ -514,29 +514,129 @@ export async function renderMemberDetailView(container, group, membershipId) {
             });
 
             statusDialog.querySelectorAll('.ob-status-option').forEach((optBtn) => {
-              optBtn.addEventListener('click', async () => {
+              optBtn.addEventListener('click', () => {
                 const nextStatus = optBtn.dataset.targetStatus;
-                if (!obligationId || !nextStatus || nextStatus === currentStatus) return;
+                if (!obligationId || !nextStatus || nextStatus === btn.dataset.currentStatus) return;
 
-                statusDialog.querySelectorAll('.ob-status-option').forEach((b) => {
-                  b.disabled = true;
-                });
-                optBtn.querySelector('span').textContent = 'Updating...';
+                // Optimistic update: reflect the new status immediately, tell
+                // the user it's done, and persist in the background. On
+                // failure, roll the row back and surface the error.
+                const obligation = (fin.obligations || []).find(
+                  (o) => String(o.id) === String(obligationId)
+                );
+                const snapshot = obligation ? { ...obligation } : null;
+                const amountDue = obligation ? Number(obligation.amountDue || 0) : 0;
+                const nextOutstanding = nextStatus === 'unpaid' ? amountDue : 0;
+                const row = btn.closest('tr');
 
-                try {
-                  await api.updateObligationStatus(
-                    group.groupId,
-                    membershipId,
-                    obligationId,
-                    nextStatus
+                const syncSelectionSummaryFromDom = () => {
+                  const checked = [
+                    ...container.querySelectorAll('.ob-select-check'),
+                  ].filter((cb) => cb.checked);
+                  const total = checked.reduce(
+                    (sum, cb) => sum + Number(cb.dataset.amount || 0),
+                    0
                   );
-                  statusDialog.close();
-                  showToast(`Obligation marked as ${nextStatus}.`);
-                  await load();
-                } catch (error) {
-                  showToast(error.message, 'error');
-                  statusDialog.close();
-                }
+                  const summaryEl = container.querySelector('#ob-selected-summary');
+                  if (summaryEl) {
+                    summaryEl.textContent = `${checked.length} selected — ${formatNaira(total)}`;
+                  }
+                  const markBtn = container.querySelector('#ob-mark-paid-btn');
+                  if (markBtn) markBtn.disabled = checked.length === 0;
+                };
+
+                const applyStatusToDom = (status, { restore = false } = {}) => {
+                  if (obligation && !restore) {
+                    obligation.status = status;
+                    obligation.outstandingBalance = (
+                      status === 'unpaid' ? amountDue : 0
+                    ).toFixed(2);
+                    obligation.amountWaived = (status === 'waived' ? amountDue : 0).toFixed(2);
+                    obligation.amountPaid = (status === 'paid' ? amountDue : 0).toFixed(2);
+                  }
+                  const outstandingNow = obligation
+                    ? Number(obligation.outstandingBalance || 0)
+                    : status === 'unpaid'
+                      ? amountDue
+                      : 0;
+
+                  btn.dataset.currentStatus = status;
+
+                  const statusCell = btn.closest('td');
+                  const badge = statusCell?.querySelector('span');
+                  if (badge) badge.outerHTML = statusBadge(status);
+
+                  if (row) {
+                    const dueSpan = [...row.querySelectorAll('span')].find((s) =>
+                      s.textContent.trim().endsWith('due')
+                    );
+                    if (dueSpan) {
+                      dueSpan.textContent = `${formatNetDue(
+                        String(amountDue),
+                        obligation
+                          ? String(obligation.amountWaived || 0)
+                          : status === 'waived'
+                            ? String(amountDue)
+                            : '0'
+                      )} due`;
+                    }
+
+                    const selectCell = row.querySelector('.ob-select-col');
+                    if (selectCell) {
+                      if (outstandingNow > 0) {
+                        selectCell.innerHTML = `<label class="inline-flex items-center cursor-pointer select-none">
+                            <input type="checkbox" class="ob-select-check peer sr-only" data-id="${escapeHtml(obligationId)}" data-amount="${escapeHtml(String(outstandingNow))}" />
+                            <span class="flex h-5 w-5 items-center justify-center rounded-md border-2 border-slate-300 bg-white text-transparent transition peer-checked:border-teal-600 peer-checked:bg-teal-600 peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-teal-500">
+                              <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12" /></svg>
+                            </span>
+                          </label>`;
+                        selectCell
+                          .querySelector('.ob-select-check')
+                          ?.addEventListener('change', syncSelectionSummaryFromDom);
+                      } else {
+                        selectCell.innerHTML = '<span class="text-slate-400">—</span>';
+                      }
+                    }
+                  }
+
+                  syncSelectionSummaryFromDom();
+
+                  const unpaidCount = container.querySelectorAll('.ob-select-check').length;
+                  const selectAllBtn = container.querySelector('#ob-select-all-btn');
+                  if (selectAllBtn) {
+                    selectAllBtn.textContent = selectAllBtn.textContent.replace(
+                      /Mark All \(\d+\)/,
+                      `Mark All (${unpaidCount})`
+                    );
+                  }
+
+                  const totalEl = container.querySelector('#member-total-outstanding');
+                  if (totalEl) {
+                    const total = (fin.obligations || []).reduce(
+                      (sum, o) => sum + Number(o.outstandingBalance || 0),
+                      0
+                    );
+                    totalEl.textContent = formatNaira(total);
+                    totalEl.className = `mt-0.5 font-semibold ${
+                      total > 0 ? 'text-rose-700' : 'text-emerald-700'
+                    }`;
+                  }
+                };
+
+                statusDialog.close();
+                applyStatusToDom(nextStatus);
+                showToast(`Obligation marked as ${nextStatus}.`);
+
+                api
+                  .updateObligationStatus(group.groupId, membershipId, obligationId, nextStatus)
+                  .then(() => {
+                    // Saved in the background — optimistic state already shown.
+                  })
+                  .catch((error) => {
+                    if (obligation && snapshot) Object.assign(obligation, snapshot);
+                    applyStatusToDom(currentStatus, { restore: true });
+                    showToast(`Couldn't update the status — reverted. ${error.message}`, 'error');
+                  });
               });
             });
 

@@ -13,17 +13,29 @@ import {
   registerMember,
   updateMemberObligationStatus,
   validateMemberBatch,
+  updateMemberDetails,
+  relocateMember,
+  clearMember,
 } from './memberService.js';
 import { recordPayment } from './paymentService.js';
+import { generateMemberAdvanceMonth } from './monthlyDueService.js';
+import { getMonthlyDefaulters } from './monthlyDuesAnalyticsService.js';
 
 const MONTH_REGEX = /^\d{4}-(0[1-9]|1[0-2])$/;
 const DATE_REGEX = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const VALID_PAYMENT_METHODS = new Set(['bank_transfer', 'cash', 'pos']);
 
+const REGISTER_CAPABLE_ROLES = ['admin', 'president', 'vice_president', 'secretary'];
+const PAYMENT_CAPABLE_ROLES = ['treasurer', 'payment_recorder'];
+
 export const AI_ASSIST_INTENT_ROLES = {
-  register_members: ['admin', 'president', 'vice_president', 'secretary'],
-  record_payments: ['treasurer', 'payment_recorder'],
-  update_dues_status: ['treasurer', 'payment_recorder'],
+  register_members: REGISTER_CAPABLE_ROLES,
+  update_member_details: REGISTER_CAPABLE_ROLES,
+  mark_relocated: REGISTER_CAPABLE_ROLES,
+  record_payments: PAYMENT_CAPABLE_ROLES,
+  update_dues_status: PAYMENT_CAPABLE_ROLES,
+  generate_advance_obligation: PAYMENT_CAPABLE_ROLES,
+  clear_member: ['treasurer'],
 };
 
 export function assertRoleCanExecuteIntent(role, intent) {
@@ -39,7 +51,15 @@ export function assertRoleCanExecuteIntent(role, intent) {
         ? 'register members'
         : intent === 'update_dues_status'
           ? 'update dues status'
-          : 'record payments';
+          : intent === 'update_member_details'
+            ? 'update member details'
+            : intent === 'mark_relocated'
+              ? 'mark members relocated'
+              : intent === 'clear_member'
+                ? 'clear members'
+                : intent === 'generate_advance_obligation'
+                  ? 'generate advance obligations'
+                  : 'record payments';
     const err = new Error(
       `Your role (${role}) is not authorized to ${label}. Allowed roles: ${allowedRoles.join(', ')}.`
     );
@@ -102,6 +122,11 @@ const TASK_EXECUTION_PRIORITY = {
   register_members: 0,
   record_payments: 1,
   update_dues_status: 1,
+  update_member_details: 1,
+  mark_relocated: 1,
+  clear_member: 1,
+  generate_advance_obligation: 1,
+  reverse_action: 1,
   chat: 2,
   clarify: 2,
 };
@@ -115,6 +140,147 @@ export function sortAiAssistTasks(tasks = []) {
       return pa - pb || a.index - b.index;
     })
     .map(({ task }) => task);
+}
+
+// --- Missing-field detection + member identity resolution -------------------
+// A task with any missing required field is held as a pending draft: the
+// user is told exactly what is missing, supplies it in chat, and the merged
+// task is re-validated before preview/execution. Nothing is invented.
+
+const hasText = (v) => typeof v === 'string' && v.trim().length > 0;
+const hasIdentity = (e) => hasText(e?.stateCode) || hasText(e?.fullName);
+const hasMonthOrDue = (e) =>
+  (Array.isArray(e?.months) && e.months.length > 0) ||
+  (Array.isArray(e?.customDueNames) && e.customDueNames.length > 0) ||
+  e?.payAllOutstanding === true ||
+  (Array.isArray(e?.obligationIds) && e.obligationIds.length > 0);
+
+export function getEntryMissingFields(intent, entry = {}) {
+  const missing = [];
+  const requireIdentity = () => {
+    if (!hasIdentity(entry)) missing.push('state code or full name');
+  };
+
+  switch (intent) {
+    case 'register_members':
+      if (!hasText(entry.stateCode)) missing.push('state code');
+      if (!hasText(entry.callUpNumber)) missing.push('call-up number');
+      if (!hasText(entry.fullName)) missing.push('full name');
+      if (!hasText(entry.phoneNumber)) missing.push('phone number');
+      if (!hasText(entry.joinedOn)) missing.push('joined date');
+      if (!hasText(entry.serviceEndDate)) missing.push('passing-out date');
+      if (!hasText(entry.batch)) missing.push('batch (e.g. A1, A2, B1, B2, C1, C2)');
+      break;
+    case 'record_payments':
+      requireIdentity();
+      if (!hasMonthOrDue(entry)) missing.push('month(s), custom due name(s), specific obligation(s), or “all outstanding”');
+      break;
+    case 'update_dues_status':
+      requireIdentity();
+      if (!['waived', 'unpaid', 'paid'].includes(entry.targetStatus)) missing.push('target status (waived, unpaid, or paid)');
+      if (!(hasMonthOrDue(entry) || entry.applyToAll === true)) missing.push('month(s), custom due name(s), specific obligation(s), or “all”');
+      break;
+    case 'update_member_details': {
+      requireIdentity();
+      const editable = ['fullName', 'callUpNumber', 'phoneNumber', 'joinedOn', 'serviceEndDate', 'batch'];
+      if (!editable.some((f) => hasText(entry[f]))) missing.push('at least one field to change');
+      break;
+    }
+    case 'mark_relocated':
+      requireIdentity();
+      if (!hasText(entry.relocationDate) || !isValidIsoDate(entry.relocationDate)) missing.push('relocation date (YYYY-MM-DD)');
+      break;
+    case 'clear_member':
+      requireIdentity();
+      break;
+    case 'generate_advance_obligation':
+      requireIdentity();
+      if (!hasText(entry.month) || !MONTH_REGEX.test(entry.month)) missing.push('month (YYYY-MM)');
+      break;
+    case 'reverse_action': {
+      const hasRef = entry.ref === 'last' || hasText(entry.paymentId);
+      const hasTarget =
+        hasRef ||
+        hasIdentity(entry) ||
+        (Array.isArray(entry.obligationIds) && entry.obligationIds.length > 0);
+      if (!hasTarget) missing.push('which action to reverse (state code/name, payment, or “the last one”)');
+      if (!hasText(entry.actionIntent) && !hasRef) missing.push('type of action to reverse (payment, registration, or dues update)');
+      break;
+    }
+    case 'download_monthly_pdf':
+    case 'export_defaulters':
+      if (!hasText(entry.month) || !MONTH_REGEX.test(entry.month)) missing.push('month (YYYY-MM)');
+      break;
+    case 'download_member_statement':
+      requireIdentity();
+      break;
+    default:
+      break;
+  }
+  return missing;
+}
+
+export function getTaskMissingFields(task) {
+  const entries = Array.isArray(task?.entries) ? task.entries : [];
+  if (!entries.length) {
+    return [{ index: -1, fields: ['details of the task'] }];
+  }
+  return entries
+    .map((entry, index) => ({
+      index,
+      fields: getEntryMissingFields(task.intent, entry),
+      candidates: entry?._ambiguousCandidates || undefined,
+      stateCode: entry?.stateCode || null,
+      fullName: entry?.fullName || null,
+    }))
+    .filter((item) => item.fields.length > 0);
+}
+
+// Fills stateCode from a unique group member matching fullName (fragment
+// match). Ambiguous matches are recorded on the entry for the clarify reply.
+export async function resolveEntryIdentities(entries = [], groupId) {
+  for (const entry of entries) {
+    if (!entry || hasText(entry.stateCode) || !hasText(entry.fullName)) continue;
+    const fragment = entry.fullName.replace(/[%_]/g, '').trim();
+    if (!fragment) continue;
+
+    const { data, error } = await supabase
+      .from('memberships')
+      .select('members!inner(state_code, full_name)')
+      .eq('cds_group_id', groupId)
+      .ilike('members.full_name', `%${fragment}%`)
+      .limit(6);
+    if (error) throw error;
+
+    const candidates = (data || []).map((row) => ({
+      stateCode: row.members?.state_code,
+      fullName: row.members?.full_name,
+    }));
+    if (candidates.length === 1) {
+      entry.stateCode = candidates[0].stateCode;
+      entry.fullName = candidates[0].fullName;
+    } else if (candidates.length > 1) {
+      entry._ambiguousCandidates = candidates;
+    }
+  }
+  return entries;
+}
+
+async function resolveMembershipId(groupId, stateCode) {
+  if (!hasText(stateCode)) return null;
+  const { data: member } = await supabase
+    .from('members')
+    .select('id')
+    .eq('state_code', stateCode.trim().toUpperCase())
+    .maybeSingle();
+  if (!member) return null;
+  const { data: membership } = await supabase
+    .from('memberships')
+    .select('id')
+    .eq('cds_group_id', groupId)
+    .eq('member_id', member.id)
+    .maybeSingle();
+  return membership?.id || null;
 }
 
 export async function validateAndPreviewBulkPayments({
@@ -304,7 +470,50 @@ export async function validateAndPreviewBulkPayments({
       });
     }
 
-    if (raw?.payAllOutstanding === true && months.length === 0 && customDueNames.length === 0) {
+    // Specific-obligation payments take precedence over months/custom dues.
+    const requestedObligationIds = Array.isArray(raw?.obligationIds)
+      ? raw.obligationIds.filter((id) => typeof id === 'string' && id.trim())
+      : [];
+    if (requestedObligationIds.length > 0) {
+      matchedAllocations.length = 0;
+      totalSuggestedKobo = 0n;
+      errors.length = 0;
+      warnings.length = 0;
+      for (const obligationId of requestedObligationIds) {
+        const obligation = (obligations || []).find((o) => o.id === obligationId);
+        if (!obligation) {
+          errors.push(`Obligation "${obligationId}" was not found for this member.`);
+          continue;
+        }
+        const paidKobo = existingAllocations
+          .filter((a) => a.obligation_id === obligation.id)
+          .reduce((sum, a) => sum + toKobo(a.amount_allocated), 0n);
+        const batchAllocatedKobo = pendingAllocationsKobo.get(obligation.id) ?? 0n;
+        const outstandingKobo =
+          toKobo(obligation.amount_due) -
+          toKobo(obligation.amount_waived ?? 0) -
+          paidKobo -
+          batchAllocatedKobo;
+        if (outstandingKobo <= 0n) {
+          warnings.push(`Obligation "${obligation.dues.name}" is already settled or waived.`);
+          continue;
+        }
+        totalSuggestedKobo += outstandingKobo;
+        matchedAllocations.push({
+          obligationId: obligation.id,
+          dueName: obligation.dues.name,
+          billingPeriod: obligation.billing_period || null,
+          amount: fromKobo(outstandingKobo),
+        });
+      }
+    }
+
+    if (
+      raw?.payAllOutstanding === true &&
+      months.length === 0 &&
+      customDueNames.length === 0 &&
+      requestedObligationIds.length === 0
+    ) {
       for (const obligation of obligations || []) {
         const paidKobo = existingAllocations
           .filter((a) => a.obligation_id === obligation.id)
@@ -445,6 +654,12 @@ export async function executeApprovedBulkPayments({ groupId, items, recordedBy }
       total_items: items.length,
       succeeded_count: succeededCount,
       failed_count: failedCount,
+      items: results.map((r) => ({
+        stateCode: r.stateCode || null,
+        status: r.status,
+        message: r.message || null,
+        paymentId: r.payment?.new_payment_id || r.payment?.id || null,
+      })),
     },
   });
 
@@ -622,6 +837,12 @@ export async function executeApprovedBulkMembers({ groupId, items, actorId }) {
       total_items: items.length,
       succeeded_count: succeededCount,
       failed_count: failedCount,
+      items: results.map((r) => ({
+        stateCode: r.stateCode || null,
+        fullName: r.fullName || null,
+        status: r.status,
+        message: r.message || null,
+      })),
     },
   });
 
@@ -637,6 +858,258 @@ export async function executeApprovedBulkMembers({ groupId, items, actorId }) {
   };
 }
 
+async function executeSimpleEntryTasks({ intent, provider, entries = [], runEntry }) {
+  const items = [];
+  let executedCount = 0;
+  let failedCount = 0;
+
+  for (const entry of entries) {
+    try {
+      const result = (await runEntry(entry)) || {};
+      items.push({
+        stateCode: entry.stateCode || result.stateCode || null,
+        fullName: entry.fullName || result.fullName || null,
+        ...result,
+        executionStatus: 'executed',
+        executionMessage: result.executionMessage || null,
+      });
+      executedCount++;
+    } catch (error) {
+      items.push({
+        stateCode: entry.stateCode || null,
+        fullName: entry.fullName || null,
+        executionStatus: 'failed',
+        executionMessage: error.message,
+        errors: [error.message],
+      });
+      failedCount++;
+    }
+  }
+
+  return {
+    intent,
+    provider,
+    summary: {
+      totalParsed: entries.length,
+      executedCount,
+      duplicateCount: 0,
+      skippedCount: 0,
+      failedCount,
+    },
+    items,
+  };
+}
+
+async function resolveReverseTarget(entry, groupId, recentActions = []) {
+  let actionIntent = entry.actionIntent;
+  let updatedObligations = null;
+
+  const needsRef =
+    entry.ref === 'last' || (!actionIntent && !hasText(entry.paymentId) && !hasIdentity(entry));
+  if (needsRef && recentActions.length) {
+    const candidates = [...recentActions].reverse();
+    const ref = actionIntent ? candidates.find((a) => a.intent === actionIntent) : candidates[0];
+    if (ref) {
+      actionIntent = actionIntent || ref.intent;
+      if (!hasText(entry.stateCode)) entry = { ...entry, stateCode: ref.stateCode };
+      if (!hasText(entry.paymentId) && ref.paymentId) entry = { ...entry, paymentId: ref.paymentId };
+      updatedObligations = ref.updatedObligations || null;
+    }
+  }
+
+  if (!actionIntent) {
+    if (hasText(entry.paymentId)) actionIntent = 'record_payments';
+    else if (updatedObligations?.length) actionIntent = 'update_dues_status';
+    else actionIntent = 'record_payments';
+  }
+
+  if (actionIntent === 'record_payments') {
+    let { paymentId } = entry;
+    let { stateCode } = entry;
+    if (!paymentId) {
+      const membershipId = await resolveMembershipId(groupId, stateCode);
+      if (!membershipId) throw new Error('Member not found in this CDS group.');
+      const months = [
+        ...(Array.isArray(entry.months) ? entry.months : []),
+        ...(entry.month ? [entry.month] : []),
+      ].filter(Boolean);
+      const { data: payments, error } = await supabase
+        .from('payments')
+        .select('id, amount_received, received_at, payment_allocations(obligation_id, payment_obligations(billing_period))')
+        .eq('membership_id', membershipId)
+        .order('received_at', { ascending: false })
+        .limit(20);
+      if (error) throw error;
+      let candidates = payments || [];
+      if (months.length) {
+        candidates = candidates.filter((p) =>
+          (p.payment_allocations || []).some((a) =>
+            months.includes(String(a.payment_obligations?.billing_period || '').slice(0, 7))
+          )
+        );
+      }
+      if (entry.amount !== null && entry.amount !== undefined) {
+        candidates = candidates.filter(
+          (p) => Number(p.amount_received) === Number(entry.amount)
+        );
+      }
+      if (candidates.length !== 1) {
+        throw new Error(
+          `Could not uniquely identify the payment to reverse (${candidates.length} matches). Please specify the month or amount.`
+        );
+      }
+      paymentId = candidates[0].id;
+    } else {
+      const { data: payment } = await supabase
+        .from('payments')
+        .select('memberships!inner(members(state_code))')
+        .eq('id', paymentId)
+        .eq('memberships.cds_group_id', groupId)
+        .maybeSingle();
+      stateCode = stateCode || payment?.memberships?.members?.state_code || null;
+    }
+    return { actionIntent, paymentId, stateCode };
+  }
+
+  if (actionIntent === 'register_members') {
+    return { actionIntent, stateCode: entry.stateCode };
+  }
+
+  if (actionIntent === 'update_dues_status') {
+    const membershipId = await resolveMembershipId(groupId, entry.stateCode);
+    if (!membershipId) throw new Error('Member not found in this CDS group.');
+    let targets = (updatedObligations || []).map((o) => ({
+      obligationId: o.obligationId,
+      previousStatus: entry.previousStatus || o.previousStatus,
+    }));
+    if (!targets.length) {
+      const months = [
+        ...(Array.isArray(entry.months) ? entry.months : []),
+        ...(entry.month ? [entry.month] : []),
+      ];
+      const customDueNames = (entry.customDueNames || []).map((n) => String(n).toLowerCase());
+      const { data: obligations, error } = await supabase
+        .from('payment_obligations')
+        .select('id, billing_period, dues!inner(name, due_type)')
+        .eq('membership_id', membershipId);
+      if (error) throw error;
+      targets = (obligations || [])
+        .filter((ob) => {
+          if (Array.isArray(entry.obligationIds) && entry.obligationIds.includes(ob.id)) return true;
+          if (ob.dues?.due_type === 'monthly' && ob.billing_period) {
+            return months.includes(ob.billing_period.slice(0, 7));
+          }
+          if (ob.dues?.due_type === 'custom') {
+            return customDueNames.includes(String(ob.dues.name || '').toLowerCase());
+          }
+          return false;
+        })
+        .map((ob) => ({ obligationId: ob.id, previousStatus: entry.previousStatus }));
+    }
+    return { actionIntent, membershipId, stateCode: entry.stateCode, targets };
+  }
+
+  throw new Error(`Unsupported action intent "${actionIntent}" for reversal.`);
+}
+
+async function executeReverseAction({ groupId, role, actorId, entries = [], provider, recentActions = [] }) {
+  const items = [];
+  let executedCount = 0;
+  let failedCount = 0;
+
+  for (const entry of entries) {
+    try {
+      const target = await resolveReverseTarget({ ...entry }, groupId, recentActions);
+      assertRoleCanExecuteIntent(role, target.actionIntent);
+
+      if (target.actionIntent === 'record_payments') {
+        await reverseAiAssistAction({
+          groupId,
+          role,
+          actorId,
+          intent: 'record_payments',
+          paymentId: target.paymentId,
+        });
+        items.push({
+          stateCode: target.stateCode || entry.stateCode || null,
+          fullName: entry.fullName || null,
+          paymentId: target.paymentId,
+          executionStatus: 'executed',
+          executionMessage: 'Payment reversed',
+        });
+      } else if (target.actionIntent === 'register_members') {
+        await reverseAiAssistAction({
+          groupId,
+          role,
+          actorId,
+          intent: 'register_members',
+          stateCode: target.stateCode,
+        });
+        items.push({
+          stateCode: target.stateCode,
+          fullName: entry.fullName || null,
+          executionStatus: 'executed',
+          executionMessage: 'Registration reversed',
+        });
+      } else {
+        if (!target.targets?.length || target.targets.some((t) => !t.previousStatus)) {
+          throw new Error(
+            'Cannot reverse this dues update: the previous status of the obligation(s) is unknown. Please state what it was before (paid, unpaid, or waived).'
+          );
+        }
+        for (const t of target.targets) {
+          if (t.previousStatus === 'partially_paid') {
+            throw new Error(
+              'Cannot automatically restore a partially-paid status. Please handle this obligation manually.'
+            );
+          }
+          await updateMemberObligationStatus({
+            groupId,
+            membershipId: target.membershipId,
+            obligationId: t.obligationId,
+            status: t.previousStatus,
+            actorId,
+          });
+        }
+        items.push({
+          stateCode: target.stateCode || entry.stateCode || null,
+          fullName: entry.fullName || null,
+          updatedObligations: target.targets.map((t) => ({
+            obligationId: t.obligationId,
+            previousStatus: t.previousStatus,
+            targetStatus: t.previousStatus,
+          })),
+          executionStatus: 'executed',
+          executionMessage: 'Dues status restored',
+        });
+      }
+      executedCount++;
+    } catch (error) {
+      items.push({
+        stateCode: entry.stateCode || null,
+        fullName: entry.fullName || null,
+        executionStatus: 'failed',
+        executionMessage: error.message,
+        errors: [error.message],
+      });
+      failedCount++;
+    }
+  }
+
+  return {
+    intent: 'reverse_action',
+    provider,
+    summary: {
+      totalParsed: entries.length,
+      executedCount,
+      duplicateCount: 0,
+      skippedCount: 0,
+      failedCount,
+    },
+    items,
+  };
+}
+
 async function executeAiIntent({
   groupId,
   role,
@@ -645,8 +1118,94 @@ async function executeAiIntent({
   entries,
   provider,
   paymentMethod = 'bank_transfer',
+  recentActions = [],
 }) {
+  if (intent === 'reverse_action') {
+    return executeReverseAction({ groupId, role, actorId, entries, provider, recentActions });
+  }
+
   assertRoleCanExecuteIntent(role, intent);
+
+  if (intent === 'update_member_details') {
+    return executeSimpleEntryTasks({
+      intent,
+      provider,
+      entries,
+      runEntry: async (entry) => {
+        const membershipId = await resolveMembershipId(groupId, entry.stateCode);
+        if (!membershipId) throw new Error('Member not found in this CDS group.');
+        const result = await updateMemberDetails({
+          groupId,
+          membershipId,
+          stateCode: hasText(entry.stateCode) ? entry.stateCode : undefined,
+          callUpNumber: hasText(entry.callUpNumber) ? entry.callUpNumber : undefined,
+          fullName: hasText(entry.fullName) ? entry.fullName : undefined,
+          phoneNumber: hasText(entry.phoneNumber) ? entry.phoneNumber : undefined,
+          joinedOn: hasText(entry.joinedOn) ? entry.joinedOn : undefined,
+          serviceEndDate: hasText(entry.serviceEndDate) ? entry.serviceEndDate : undefined,
+          batch: hasText(entry.batch) ? entry.batch : undefined,
+          actorId,
+        });
+        return { executionMessage: 'Member details updated', updated: result.updated };
+      },
+    });
+  }
+
+  if (intent === 'mark_relocated') {
+    return executeSimpleEntryTasks({
+      intent,
+      provider,
+      entries,
+      runEntry: async (entry) => {
+        const membershipId = await resolveMembershipId(groupId, entry.stateCode);
+        if (!membershipId) throw new Error('Member not found in this CDS group.');
+        await relocateMember({
+          groupId,
+          membershipId,
+          relocationDate: entry.relocationDate,
+          actorId,
+        });
+        return { executionMessage: `Marked relocated on ${entry.relocationDate}` };
+      },
+    });
+  }
+
+  if (intent === 'clear_member') {
+    return executeSimpleEntryTasks({
+      intent,
+      provider,
+      entries,
+      runEntry: async (entry) => {
+        const membershipId = await resolveMembershipId(groupId, entry.stateCode);
+        if (!membershipId) throw new Error('Member not found in this CDS group.');
+        await clearMember({ groupId, membershipId, actorId });
+        return { executionMessage: 'Member cleared' };
+      },
+    });
+  }
+
+  if (intent === 'generate_advance_obligation') {
+    return executeSimpleEntryTasks({
+      intent,
+      provider,
+      entries,
+      runEntry: async (entry) => {
+        const result = await generateMemberAdvanceMonth({
+          groupId,
+          stateCode: entry.stateCode,
+          month: entry.month,
+          actorId,
+        });
+        return {
+          obligationId: result.obligationId,
+          billingPeriod: result.billingPeriod,
+          executionMessage: result.created
+            ? `${result.billingPeriod} obligation generated (${result.amountDue})`
+            : `${result.billingPeriod} obligation already exists`,
+        };
+      },
+    });
+  }
 
   if (intent === 'register_members') {
     const preview = await validateAndPreviewBulkMembers({
@@ -777,7 +1336,11 @@ async function executeAiIntent({
         continue;
       }
 
+      const requestedObligationIds = Array.isArray(raw?.obligationIds)
+        ? raw.obligationIds.filter((id) => typeof id === 'string' && id.trim())
+        : [];
       const matched = (obligations || []).filter((ob) => {
+        if (requestedObligationIds.length > 0) return requestedObligationIds.includes(ob.id);
         if (applyToAll) return true;
         if (ob.dues.due_type === 'monthly' && ob.billing_period) {
           return months.includes(ob.billing_period.slice(0, 7));
@@ -838,6 +1401,7 @@ async function executeAiIntent({
             dueName: ob.dues.name,
             billingPeriod: ob.billing_period || null,
             targetStatus,
+            previousStatus: currentStatus,
           });
         }
 
@@ -1150,7 +1714,26 @@ const INTENT_ACTION_NOUN = {
   register_members: 'member registration(s)',
   update_dues_status: 'dues update(s)',
   record_payments: 'payment(s)',
+  update_member_details: 'member update(s)',
+  mark_relocated: 'relocation(s)',
+  clear_member: 'member clearance(s)',
+  generate_advance_obligation: 'advance obligation(s)',
+  reverse_action: 'reversal(s)',
+  download_monthly_pdf: 'monthly report PDF',
+  download_member_statement: 'member statement PDF',
+  export_defaulters: 'defaulter export',
 };
+
+// Destructive/new intents (and any multi-task prompt) must be previewed and
+// explicitly confirmed before execution; single legacy tasks keep their
+// immediate-execution behaviour.
+const PREVIEW_REQUIRED_INTENTS = new Set([
+  'mark_relocated',
+  'clear_member',
+  'reverse_action',
+  'update_member_details',
+  'generate_advance_obligation',
+]);
 
 // Conversational chat runner (POST /ai-assist/chat). Classifies the latest
 // user message in context: chat/clarify intents return a plain-text reply;
@@ -1164,13 +1747,37 @@ export async function runAiAssistChat({
   actorId,
   messages,
   paymentMethod = 'bank_transfer',
+  pendingDraft = null,
+  confirmed = false,
+  recentActions = [],
 }) {
   const history = normalizeChatMessages(messages);
 
-  if (history.length === 0 || history[history.length - 1].role !== 'user') {
+  // Confirm mode executes a previously previewed draft deterministically —
+  // no model call, and no chat-history requirement.
+  const isConfirmMode = confirmed === true && Array.isArray(pendingDraft?.tasks);
+  if (!isConfirmMode && (history.length === 0 || history[history.length - 1].role !== 'user')) {
     const err = new Error('Chat history must end with a user message.');
     err.statusCode = 400;
     throw err;
+  }
+
+  // "Cancel that" clears a pending draft without a model call.
+  if (
+    !isConfirmMode &&
+    pendingDraft &&
+    history.length > 0 &&
+    /^\s*(cancel|forget|never ?mind|stop)\b/i.test(history[history.length - 1].content)
+  ) {
+    return {
+      intent: 'clarify',
+      provider: 'gemini',
+      reply: 'Okay, cancelled — I won\'t run that draft. What would you like to do instead?',
+      summary: null,
+      items: [],
+      tasks: [{ intent: 'clarify', provider: 'gemini', cancelled: true, summary: null, items: [] }],
+      draftCleared: true,
+    };
   }
 
   let groupContext = {};
@@ -1198,8 +1805,12 @@ export async function runAiAssistChat({
       ...new Set(Object.values(AI_ASSIST_INTENT_ROLES).flat()),
     ],
   };
+  if (pendingDraft) groupContext.pendingDraft = pendingDraft;
+  if (recentActions?.length) groupContext.recentActions = recentActions;
 
-  const parsed = await chatWithAiAssist(history, groupContext);
+  const parsed = isConfirmMode
+    ? { provider: 'gemini', tasks: pendingDraft.tasks }
+    : await chatWithAiAssist(history, groupContext);
 
   // Multi-task orchestration: execute tasks in dependency order
   // (registrations before payments/dues updates), authorising per task — a
@@ -1213,14 +1824,16 @@ export async function runAiAssistChat({
   const isSingleTask = tasks.length === 1;
 
   if (isSingleTask && tasks[0].intent === 'clarify') {
+    const reply =
+      tasks[0].reply?.trim() ||
+      'Could you share a bit more detail so I can help with that?';
     return {
       intent: tasks[0].intent,
       provider: parsed.provider,
-      reply:
-        tasks[0].reply?.trim() ||
-        'Could you share a bit more detail so I can help with that?',
+      reply,
       summary: null,
       items: [],
+      tasks: [{ intent: 'clarify', provider: parsed.provider, reply, summary: null, items: [] }],
     };
   }
 
@@ -1274,6 +1887,152 @@ export async function runAiAssistChat({
       continue;
     }
 
+    // Resolve name-only identities against this group where possible.
+    const IDENTITY_INTENTS = new Set([
+      'record_payments',
+      'update_dues_status',
+      'update_member_details',
+      'mark_relocated',
+      'clear_member',
+      'generate_advance_obligation',
+      'reverse_action',
+      'download_member_statement',
+    ]);
+    if (IDENTITY_INTENTS.has(task.intent)) {
+      try {
+        await resolveEntryIdentities(task.entries, groupId);
+      } catch (resolveError) {
+        if (isSingleTask) throw resolveError;
+        taskResults.push({
+          intent: task.intent,
+          provider: parsed.provider,
+          failed: true,
+          reply: resolveError.message,
+          summary: null,
+          items: [],
+        });
+        replyParts.push(
+          `I couldn't resolve the member for the ${INTENT_ACTION_NOUN[task.intent] || task.intent}: ${resolveError.message}`
+        );
+        continue;
+      }
+    }
+
+    // Missing required details: hold the task as a pending draft and tell
+    // the user exactly what is needed instead of executing/skipping it.
+    const missingFields = getTaskMissingFields(task);
+    (task.entries || []).forEach((entry, index) => {
+      if (entry?._ambiguousCandidates?.length && !hasText(entry.stateCode)) {
+        missingFields.push({
+          index,
+          fields: ['which member you mean — please give the state code'],
+          candidates: entry._ambiguousCandidates,
+        });
+      }
+    });
+    if (missingFields.length) {
+      const detailLines = missingFields.map((m) => {
+        const who = m.stateCode || m.fullName || `item ${m.index + 1}`;
+        let line = `• ${who}: missing ${m.fields.join(', ')}`;
+        if (m.candidates?.length) {
+          line += ` — did you mean ${m.candidates.map((c) => `${c.fullName} (${c.stateCode})`).join(', ')}?`;
+        }
+        return line;
+      });
+      const reply = `I can't run the ${INTENT_ACTION_NOUN[task.intent] || task.intent} yet — some details are missing:\n${detailLines.join('\n')}\nPlease provide them and I'll continue.`;
+      taskResults.push({
+        intent: task.intent,
+        provider: parsed.provider,
+        incomplete: true,
+        missingFields,
+        entries: task.entries,
+        summary: null,
+        items: [],
+      });
+      replyParts.push(reply);
+      continue;
+    }
+
+    // Downloads/exports: no server mutation — return an action descriptor
+    // (plus data, for exports) for the client to execute.
+    if (task.intent === 'download_monthly_pdf') {
+      const month = task.entries[0].month;
+      taskResults.push({
+        intent: task.intent,
+        provider: parsed.provider,
+        summary: null,
+        items: [],
+        action: { type: 'monthly_pdf', month },
+      });
+      replyParts.push(`Use the button below to download the ${month} report PDF.`);
+      continue;
+    }
+
+    if (task.intent === 'download_member_statement') {
+      const entry = task.entries[0];
+      taskResults.push({
+        intent: task.intent,
+        provider: parsed.provider,
+        summary: null,
+        items: [],
+        action: { type: 'member_statement', stateCode: entry.stateCode },
+      });
+      replyParts.push(`Use the button below to download the statement for ${entry.stateCode}.`);
+      continue;
+    }
+
+    if (task.intent === 'export_defaulters') {
+      const month = task.entries[0].month;
+      try {
+        const data = await getMonthlyDefaulters({ groupId, month });
+        taskResults.push({
+          intent: task.intent,
+          provider: parsed.provider,
+          summary: null,
+          items: data.members,
+          action: {
+            type: 'export_defaulters',
+            month,
+            totalDefaulters: data.totalDefaulters,
+            totalOutstanding: data.totalOutstanding,
+          },
+        });
+        replyParts.push(
+          data.totalDefaulters
+            ? `Found ${data.totalDefaulters} defaulter(s) for ${month} totalling ${data.totalOutstanding} — use the buttons below to download the CSV or copy the WhatsApp list.`
+            : `No defaulters for ${month}.`
+        );
+      } catch (exportError) {
+        taskResults.push({
+          intent: task.intent,
+          provider: parsed.provider,
+          failed: true,
+          reply: exportError.message,
+          summary: null,
+          items: [],
+        });
+        replyParts.push(`I couldn't prepare the defaulter export: ${exportError.message}`);
+      }
+      continue;
+    }
+
+    // Preview gate: destructive/new intents and multi-task prompts must be
+    // confirmed before execution (confirm mode bypasses this).
+    if (!isConfirmMode && (PREVIEW_REQUIRED_INTENTS.has(task.intent) || !isSingleTask)) {
+      taskResults.push({
+        intent: task.intent,
+        provider: parsed.provider,
+        preview: true,
+        entries: task.entries,
+        summary: null,
+        items: [],
+      });
+      replyParts.push(
+        `Please review the ${INTENT_ACTION_NOUN[task.intent] || task.intent} preview below, then confirm to run it.`
+      );
+      continue;
+    }
+
     try {
       const result = await executeAiIntent({
         groupId,
@@ -1283,6 +2042,7 @@ export async function runAiAssistChat({
         entries: task.entries,
         provider: parsed.provider,
         paymentMethod,
+        recentActions,
       });
 
       hasExecutedTask = true;

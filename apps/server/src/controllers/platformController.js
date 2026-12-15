@@ -1,4 +1,8 @@
-import { listAllCdsGroups, onboardCdsGroup } from '../services/platformService.js';
+import {
+  listAllCdsGroups,
+  onboardCdsGroup,
+  getPublicLookupAnalytics,
+} from '../services/platformService.js';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -9,6 +13,19 @@ export async function getPlatformGroupsController(req, res, next) {
       status: 'success',
       message: 'All CDS groups retrieved successfully.',
       data: groups,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getPublicLookupAnalyticsController(req, res, next) {
+  try {
+    const analytics = await getPublicLookupAnalytics();
+    return res.status(200).json({
+      status: 'success',
+      message: 'Public lookup analytics retrieved successfully.',
+      data: analytics,
     });
   } catch (error) {
     next(error);

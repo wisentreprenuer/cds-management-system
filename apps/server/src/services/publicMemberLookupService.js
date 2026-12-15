@@ -1,24 +1,51 @@
 import { supabase } from '../config/supabase.js';
 import { toKobo, fromKobo } from '../utils/money.js';
 
+// Best-effort analytics logging: a failed insert must never fail the lookup.
+async function recordPublicLookupEvent(event) {
+  try {
+    const { error } = await supabase.from('public_lookup_events').insert(event);
+    if (error) {
+      console.error('Failed to record public lookup event:', error.message);
+    }
+  } catch (error) {
+    console.error('Failed to record public lookup event:', error.message);
+  }
+}
+
 export async function findMemberForPublicLookup({ stateCode, lastFourDigits }) {
   if (typeof stateCode !== 'string' || !stateCode.trim()) {
     throw new Error('State Code is required.');
   }
 
+  const normalizedStateCode = stateCode.trim().toUpperCase();
+
   // 1. Find the member using their State Code.
   const { data: member, error: memberError } = await supabase
     .from('members')
     .select('id, state_code, call_up_number, full_name')
-    .eq('state_code', stateCode.trim().toUpperCase())
+    .eq('state_code', normalizedStateCode)
     .maybeSingle();
 
   if (memberError) throw memberError;
-  if (!member) throw new Error('Corp Member not found.');
+  if (!member) {
+    await recordPublicLookupEvent({
+      state_code: normalizedStateCode,
+      lookup_success: false,
+      failure_reason: 'not_found',
+    });
+    throw new Error('Corp Member not found.');
+  }
 
   const actualLastFourDigits = member.call_up_number.slice(-4);
 
   if (actualLastFourDigits !== lastFourDigits) {
+    await recordPublicLookupEvent({
+      member_id: member.id,
+      state_code: member.state_code,
+      lookup_success: false,
+      failure_reason: 'invalid_confirmation',
+    });
     throw new Error('Invalid Call-up Number confirmation.');
   }
 
@@ -51,6 +78,12 @@ export async function findMemberForPublicLookup({ stateCode, lastFourDigits }) {
   if (membershipError) throw membershipError;
 
   if (!memberships || memberships.length === 0) {
+    await recordPublicLookupEvent({
+      member_id: member.id,
+      state_code: member.state_code,
+      lookup_success: false,
+      failure_reason: 'no_membership',
+    });
     throw new Error('No CDS membership found for this member.');
   }
 
@@ -179,6 +212,15 @@ export async function findMemberForPublicLookup({ stateCode, lastFourDigits }) {
       outstandingBalance: 0n,
     }
   );
+
+  await recordPublicLookupEvent({
+    member_id: member.id,
+    membership_id: membership.id,
+    cds_group_id: membership.cds_group_id,
+    state_code: member.state_code,
+    lookup_success: true,
+    failure_reason: null,
+  });
 
   return {
     member: {

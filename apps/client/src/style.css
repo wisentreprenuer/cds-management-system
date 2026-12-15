@@ -95,11 +95,104 @@
   }
 }
 
+/* Home page entrance transitions (staggered on load).
+   Mobile-first: elements rise from the bottom. The header drops from the
+   top at every size. On >=640px screens, left/right-tagged elements slide
+   in from their side instead of rising. */
+@keyframes home-rise {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes home-from-top {
+  from {
+    opacity: 0;
+    transform: translateY(-16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes home-from-left {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes home-from-right {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes home-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.home-enter {
+  opacity: 0;
+  animation: home-rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.home-enter-header {
+  animation-name: home-from-top;
+}
+
+.home-enter-fade {
+  opacity: 0;
+  animation: home-fade 0.9s ease forwards;
+}
+
+.home-delay-1 { animation-delay: 0.08s; }
+.home-delay-2 { animation-delay: 0.16s; }
+.home-delay-3 { animation-delay: 0.24s; }
+.home-delay-4 { animation-delay: 0.34s; }
+.home-delay-5 { animation-delay: 0.46s; }
+
+@media (min-width: 640px) {
+  .home-enter-left {
+    animation-name: home-from-left;
+  }
+
+  .home-enter-right {
+    animation-name: home-from-right;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   #quick-actions-sheet[open],
   .modal-pop[open],
   dialog::backdrop {
     transition: none;
+  }
+
+  .home-enter,
+  .home-enter-fade {
+    animation: none;
+    opacity: 1;
   }
 }
 

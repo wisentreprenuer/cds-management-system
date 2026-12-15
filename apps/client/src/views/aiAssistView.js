@@ -1,4 +1,9 @@
 import { api } from '../api/client.js';
+import { downloadMemberStatementPdf, downloadMonthlyGroupReport } from '../utils/pdfReports.js';
+import {
+  buildDefaultersWhatsAppMessage,
+  downloadDefaultersCsv,
+} from '../utils/defaulterExport.js';
 import {
   escapeHtml,
   formatNaira,
@@ -205,6 +210,50 @@ export function renderAiAssistView(container, group) {
     input.style.height = `${Math.min(input.scrollHeight, 160)}px`;
   }
 
+  // Latest incomplete draft (tasks held for missing details), if any. A
+  // cancelled task or a newer completed-task result supersedes older drafts.
+  function collectPendingDraft() {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const message = messages[i];
+      if (message.role !== 'assistant' || !message.result) continue;
+      const tasks = message.result.tasks || [];
+      if (tasks.some((t) => t.cancelled)) return null;
+      const incomplete = tasks
+        .filter((t) => t.incomplete)
+        .map((t) => ({ intent: t.intent, entries: t.entries || [] }));
+      if (incomplete.length) return { tasks: incomplete };
+      if (tasks.length) return null;
+    }
+    return null;
+  }
+
+  // Executed AI actions from this conversation, for resolving "undo the last…".
+  function collectRecentActions() {
+    const actions = [];
+    for (const message of messages) {
+      if (message.role !== 'assistant' || !message.result) continue;
+      const result = message.result;
+      const tasks = result.tasks?.length
+        ? result.tasks
+        : result.items?.length
+          ? [{ intent: result.intent, items: result.items }]
+          : [];
+      for (const task of tasks) {
+        if (!task.summary) continue;
+        for (const item of task.items || []) {
+          if (item.executionStatus && item.executionStatus !== 'executed') continue;
+          actions.push({
+            intent: task.intent,
+            stateCode: item.stateCode || null,
+            paymentId: item.paymentId || null,
+            updatedObligations: item.updatedObligations || null,
+          });
+        }
+      }
+    }
+    return actions.slice(-10);
+  }
+
   async function sendMessage(text) {
     const content = String(text || '').trim();
     if (!content || isSending) return;
@@ -223,6 +272,8 @@ export function renderAiAssistView(container, group) {
       const res = await api.aiAssistChat(group.groupId, {
         messages: history,
         paymentMethod: 'bank_transfer',
+        pendingDraft: collectPendingDraft(),
+        recentActions: collectRecentActions(),
       });
       messages.push({
         role: 'assistant',
@@ -282,6 +333,108 @@ export function renderAiAssistView(container, group) {
   // Copy buttons and Reverse buttons (result cards) live inside the
   // thread — handle their clicks via delegation.
   thread.addEventListener('click', async (e) => {
+    const confirmBtn = e.target.closest('.ai-preview-confirm-btn');
+    if (confirmBtn) {
+      const msgIdx = Number(confirmBtn.dataset.msgIdx);
+      const taskIdx = Number(confirmBtn.dataset.taskIdx);
+      const task = messages[msgIdx]?.result?.tasks?.[taskIdx];
+      if (!task) return;
+      confirmBtn.disabled = true;
+      confirmBtn.textContent = 'Running…';
+      try {
+        const res = await api.aiAssistChat(group.groupId, {
+          messages: [{ role: 'user', content: 'Confirmed — please run it.' }],
+          paymentMethod: 'bank_transfer',
+          pendingDraft: { tasks: [{ intent: task.intent, entries: task.entries || [] }] },
+          confirmed: true,
+          recentActions: collectRecentActions(),
+        });
+        messages.push({
+          role: 'assistant',
+          content: res.data?.reply || res.message || 'Done.',
+          at: Date.now(),
+          result: res.data?.summary || res.data?.tasks?.length ? res.data : null,
+        });
+      } catch (error) {
+        showToast(error.message, 'error');
+        confirmBtn.disabled = false;
+        confirmBtn.textContent = 'Confirm & run';
+        return;
+      }
+      persistMessages();
+      renderThread();
+      return;
+    }
+
+    const cancelPreviewBtn = e.target.closest('.ai-preview-cancel-btn');
+    if (cancelPreviewBtn) {
+      const task = messages[Number(cancelPreviewBtn.dataset.msgIdx)]?.result?.tasks?.[
+        Number(cancelPreviewBtn.dataset.taskIdx)
+      ];
+      if (task) task.cancelled = true;
+      persistMessages();
+      renderThread();
+      return;
+    }
+
+    const actionBtn = e.target.closest('.ai-action-btn');
+    if (actionBtn) {
+      const originalText = actionBtn.textContent;
+      actionBtn.disabled = true;
+      actionBtn.textContent = 'Preparing…';
+      try {
+        const actionType = actionBtn.dataset.actionType;
+        if (actionType === 'monthly_pdf') {
+          await downloadMonthlyGroupReport({
+            fetchPage: (m, page) =>
+              api.getMonthlyAnalytics(group.groupId, { month: m, page, limit: 100 }),
+            groupName: group.groupName,
+            lgaName: group.lgaName,
+            stateName: group.stateName,
+            month: actionBtn.dataset.month,
+          });
+          showToast('Monthly CDS PDF report downloaded.');
+        } else if (actionType === 'member_statement') {
+          const stateCode = actionBtn.dataset.stateCode;
+          const finRes = await api.getMemberFinancialSummary(group.groupId, stateCode);
+          const fin = finRes.data || {};
+          await downloadMemberStatementPdf({
+            groupName: group.groupName,
+            lgaName: group.lgaName,
+            stateName: group.stateName,
+            member: {
+              stateCode: fin.member?.stateCode || stateCode,
+              fullName: fin.member?.fullName || '',
+              membershipStatus: fin.member?.membershipStatus || '',
+            },
+            obligations: fin.obligations || [],
+            payments: fin.payments || [],
+          });
+          showToast('Member statement PDF downloaded.');
+        } else if (actionType === 'export_csv' || actionType === 'copy_whatsapp') {
+          const task =
+            messages[Number(actionBtn.dataset.msgIdx)]?.result?.tasks?.[
+              Number(actionBtn.dataset.taskIdx)
+            ];
+          const members = task?.items || [];
+          const month = task?.action?.month;
+          if (actionType === 'export_csv') {
+            downloadDefaultersCsv(members, month);
+            showToast(`Exported ${members.length} defaulter(s) for ${month}.`);
+          } else {
+            await navigator.clipboard.writeText(buildDefaultersWhatsAppMessage(members, month));
+            showToast(`Copied ${members.length} defaulter(s) — ready to paste into WhatsApp.`);
+          }
+        }
+      } catch (error) {
+        showToast(error.message || 'Could not complete that action.', 'error');
+      } finally {
+        actionBtn.disabled = false;
+        actionBtn.textContent = originalText;
+      }
+      return;
+    }
+
     const copyBtn = e.target.closest('.ai-copy-btn');
     if (copyBtn) {
       if (copyBtn.dataset.copied === 'true') return;
@@ -414,21 +567,114 @@ export function renderAiAssistView(container, group) {
     register_members: 'Member registration',
     record_payments: 'Payment recording',
     update_dues_status: 'Dues update',
+    update_member_details: 'Member update',
+    mark_relocated: 'Relocation',
+    clear_member: 'Member clearance',
+    generate_advance_obligation: 'Advance obligation',
+    reverse_action: 'Reversal',
+    download_monthly_pdf: 'Monthly report PDF',
+    download_member_statement: 'Member statement PDF',
+    export_defaulters: 'Defaulter export',
   };
 
-  // Multi-task results: one section per executed task, plus a notice per
-  // denied/failed task. Chat/clarify tasks have no section (their text is
-  // already in the reply). Returns '' when there is nothing to show.
+  function summarizeTaskEntry(entry) {
+    if (!entry || typeof entry !== 'object') return '';
+    const parts = [];
+    if (entry.stateCode || entry.fullName) {
+      parts.push([entry.fullName, entry.stateCode].filter(Boolean).join(' (') + (entry.stateCode && entry.fullName ? ')' : ''));
+    }
+    if (entry.month) parts.push(entry.month);
+    if (Array.isArray(entry.months) && entry.months.length) parts.push(entry.months.join(', '));
+    if (Array.isArray(entry.customDueNames) && entry.customDueNames.length) parts.push(entry.customDueNames.join(', '));
+    if (entry.payAllOutstanding) parts.push('all outstanding');
+    if (entry.targetStatus) parts.push(`→ ${entry.targetStatus}`);
+    if (entry.amount !== null && entry.amount !== undefined) parts.push(`amount ${entry.amount}`);
+    if (entry.relocationDate) parts.push(`relocated ${entry.relocationDate}`);
+    if (entry.actionIntent) parts.push(`undo: ${entry.actionIntent}`);
+    if (entry.paymentId) parts.push(`payment ${String(entry.paymentId).slice(0, 8)}…`);
+    if (Array.isArray(entry.obligationIds) && entry.obligationIds.length) parts.push(`${entry.obligationIds.length} specific obligation(s)`);
+    return parts.filter(Boolean).join(' · ');
+  }
+
+  // Multi-task results: one section per executed/preview/incomplete/action
+  // task, plus a notice per denied/failed task. Chat/clarify tasks have no
+  // section (their text is already in the reply). Returns '' when empty.
   function buildTasksHtml(result, msgIdx) {
     const sections = (result.tasks || [])
-      .map((task) => {
+      .map((task, taskIdx) => {
+        const label = escapeHtml(AI_TASK_LABELS[task.intent] || task.intent);
+
+        if (task.cancelled) {
+          return `
+            <div class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+              <p class="text-sm font-semibold text-slate-600">${label} cancelled</p>
+            </div>`;
+        }
+
         if (task.denied || task.failed) {
           return `
             <div class="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3">
-              <p class="text-sm font-semibold text-amber-800">${escapeHtml(AI_TASK_LABELS[task.intent] || task.intent)} not run</p>
+              <p class="text-sm font-semibold text-amber-800">${label} not run</p>
               <p class="mt-1 text-xs text-amber-700">${escapeHtml(task.reply || 'This task could not be run.')}</p>
             </div>`;
         }
+
+        if (task.incomplete) {
+          const lines = (task.entries || []).map((entry, i) => {
+            const missing = (task.missingFields || []).find((m) => m.index === i);
+            const summary = summarizeTaskEntry(entry);
+            return `<li>${escapeHtml(summary || `Entry ${i + 1}`)}${missing ? ` — missing: ${escapeHtml(missing.fields.join(', '))}` : ''}</li>`;
+          });
+          return `
+            <div class="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3">
+              <p class="text-sm font-semibold text-amber-800">${label} — waiting for details</p>
+              <ul class="mt-1 list-disc pl-5 text-xs text-amber-700">${lines.join('')}</ul>
+              <p class="mt-1 text-xs text-amber-700">Reply in the chat with the missing details and I’ll continue.</p>
+            </div>`;
+        }
+
+        if (task.preview) {
+          const lines = (task.entries || []).map(
+            (entry, i) => `<li>${escapeHtml(summarizeTaskEntry(entry) || `Entry ${i + 1}`)}</li>`
+          );
+          return `
+            <div class="rounded-xl border border-teal-200 bg-teal-50/60 px-4 py-3">
+              <p class="text-sm font-semibold text-teal-800">Preview — ${label}</p>
+              <ul class="mt-1 list-disc pl-5 text-xs text-teal-700">${lines.join('')}</ul>
+              <div class="mt-3 flex gap-2">
+                <button type="button" class="ai-preview-confirm-btn rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50" data-msg-idx="${msgIdx}" data-task-idx="${taskIdx}">Confirm &amp; run</button>
+                <button type="button" class="ai-preview-cancel-btn rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100" data-msg-idx="${msgIdx}" data-task-idx="${taskIdx}">Cancel</button>
+              </div>
+            </div>`;
+        }
+
+        if (task.action?.type === 'monthly_pdf') {
+          return `
+            <div class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+              <p class="text-sm font-semibold text-slate-800">Monthly report — ${escapeHtml(task.action.month)}</p>
+              <button type="button" class="ai-action-btn mt-2 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50" data-action-type="monthly_pdf" data-month="${escapeHtml(task.action.month)}">Download ${escapeHtml(task.action.month)} Report PDF</button>
+            </div>`;
+        }
+
+        if (task.action?.type === 'member_statement') {
+          return `
+            <div class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+              <p class="text-sm font-semibold text-slate-800">Member statement — ${escapeHtml(task.action.stateCode)}</p>
+              <button type="button" class="ai-action-btn mt-2 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50" data-action-type="member_statement" data-state-code="${escapeHtml(task.action.stateCode)}">Download statement PDF</button>
+            </div>`;
+        }
+
+        if (task.action?.type === 'export_defaulters') {
+          return `
+            <div class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+              <p class="text-sm font-semibold text-slate-800">Defaulters — ${escapeHtml(task.action.month)} (${task.action.totalDefaulters ?? (task.items || []).length} member(s), total ${escapeHtml(task.action.totalOutstanding ?? '')})</p>
+              <div class="mt-2 flex flex-wrap gap-2">
+                <button type="button" class="ai-action-btn rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50" data-action-type="export_csv" data-msg-idx="${msgIdx}" data-task-idx="${taskIdx}">Download CSV</button>
+                <button type="button" class="ai-action-btn rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50" data-action-type="copy_whatsapp" data-msg-idx="${msgIdx}" data-task-idx="${taskIdx}">Copy for WhatsApp</button>
+              </div>
+            </div>`;
+        }
+
         if (task.summary && task.items?.length) {
           return buildResultCards(
             { intent: task.intent, items: task.items, summary: task.summary },
@@ -550,6 +796,40 @@ export function renderAiAssistView(container, group) {
                       </div>`
                     : ''
                 }
+              </div>
+            `
+              )
+              .join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    if (
+      [
+        'update_member_details',
+        'mark_relocated',
+        'clear_member',
+        'generate_advance_obligation',
+        'reverse_action',
+      ].includes(data.intent)
+    ) {
+      return `
+        <div class="space-y-3">
+          ${renderSummaryHeader(AI_TASK_LABELS[data.intent] || data.intent, summary)}
+          <div class="space-y-3">
+            ${items
+              .map(
+                (item) => `
+              <div class="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="font-bold text-slate-900">${escapeHtml(item.stateCode || '—')}</span>
+                  <span>${statusPill(item.executionStatus)}</span>
+                  ${item.fullName ? `<span class="text-xs font-medium text-slate-700">${escapeHtml(item.fullName)}</span>` : ''}
+                </div>
+                ${item.executionMessage ? `<p class="text-xs ${item.executionStatus === 'failed' ? 'text-rose-700' : 'text-slate-600'}">${escapeHtml(item.executionMessage)}</p>` : ''}
+                ${(item.errors || []).length ? `<div class="text-xs text-rose-700">${item.errors.map((e) => `<div>${escapeHtml(e)}</div>`).join('')}</div>` : ''}
+                ${(item.warnings || []).length ? `<div class="text-xs text-amber-700">${item.warnings.map((w) => `<div>${escapeHtml(w)}</div>`).join('')}</div>` : ''}
               </div>
             `
               )

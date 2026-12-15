@@ -1,9 +1,20 @@
 import { supabase } from '../config/supabase.js';
 import { toKobo, fromKobo } from '../utils/money.js';
-import { getMemberFinancialSummary } from './paymentQueryService.js';
-import { getMonthlyDuesAnalytics } from './monthlyDuesAnalyticsService.js';
-import { getCustomDuesSummary } from './customDueService.js';
+import {
+  getMemberFinancialSummary,
+  getGroupPayments,
+  getPaymentDetails,
+} from './paymentQueryService.js';
+import {
+  getMonthlyDuesAnalytics,
+  getMonthlyDuesPerformance,
+  getGroupDashboardSummary,
+  getMonthlyDefaulters,
+  aggregateMonthlyDefaulters,
+} from './monthlyDuesAnalyticsService.js';
+import { getCustomDuesSummary, getCustomDueDetails } from './customDueService.js';
 import { getClearanceMembers } from './memberQueryService.js';
+import { getMonthlyDueConfig } from './monthlyDueService.js';
 
 // Read-only data tools for the AI chat. Every function is scoped to the
 // caller's group (groupId comes from the authenticated route, never from the
@@ -344,6 +355,253 @@ async function getClearanceListTool({ groupId, args }) {
   };
 }
 
+async function getPaymentDetailsTool({ groupId, args }) {
+  const paymentId = typeof args.paymentId === 'string' ? args.paymentId.trim() : '';
+  if (!paymentId) return { error: 'paymentId is required.' };
+  return getPaymentDetails({ groupId, paymentId });
+}
+
+async function listPaymentsTool({ groupId, args }) {
+  const limit = clampLimit(args.limit, 20, 50);
+  const page = clampPage(args.page);
+  const result = await getGroupPayments({
+    groupId,
+    page,
+    limit,
+    stateCode: normalizeStateCode(args.stateCode) || undefined,
+    hasUnappliedCredit: args.hasUnappliedCredit === true,
+  });
+
+  let payments = result.payments;
+  if (typeof args.paymentMethod === 'string' && args.paymentMethod.trim()) {
+    payments = payments.filter((p) => p.paymentMethod === args.paymentMethod.trim());
+  }
+  if (typeof args.reference === 'string' && args.reference.trim()) {
+    const ref = args.reference.trim().toLowerCase();
+    payments = payments.filter((p) => String(p.reference || '').toLowerCase().includes(ref));
+  }
+  if (typeof args.startDate === 'string' && args.startDate.trim()) {
+    payments = payments.filter((p) => String(p.receivedAt || '') >= args.startDate.trim());
+  }
+  if (typeof args.endDate === 'string' && args.endDate.trim()) {
+    payments = payments.filter((p) => String(p.receivedAt || '').slice(0, 10) <= args.endDate.trim());
+  }
+
+  return { ...result, payments, filteredCount: payments.length };
+}
+
+async function getCustomDueDetailsTool({ groupId, args }) {
+  let dueId = typeof args.dueId === 'string' ? args.dueId.trim() : '';
+  if (!dueId && typeof args.dueName === 'string' && args.dueName.trim()) {
+    const dues = await getCustomDuesSummary(groupId);
+    const match = dues.find(
+      (d) => String(d.dueName || '').toLowerCase() === args.dueName.trim().toLowerCase()
+    );
+    if (!match) return { error: `No custom due named "${args.dueName}".` };
+    dueId = match.dueId;
+  }
+  if (!dueId) return { error: 'dueId or dueName is required.' };
+
+  const details = await getCustomDueDetails({ groupId, dueId });
+  const limit = clampLimit(args.limit, 20, 50);
+  return {
+    due: details.due,
+    totals: details.totals,
+    obligations: (details.obligations || []).slice(0, limit).map((o) => ({
+      obligationId: o.obligationId,
+      stateCode: o.stateCode,
+      fullName: o.fullName,
+      dueDate: o.dueDate,
+      amountDue: o.amountDue,
+      amountPaid: o.amountPaid,
+      amountWaived: o.amountWaived,
+      outstandingBalance: o.outstandingBalance,
+      status: o.status,
+    })),
+  };
+}
+
+async function getMonthlyDueRateHistoryTool({ groupId }) {
+  return getMonthlyDueConfig(groupId);
+}
+
+async function getMonthlyPerformanceTrendTool({ groupId }) {
+  const performance = await getMonthlyDuesPerformance({ groupId });
+  return { performance: (performance || []).slice(0, 24) };
+}
+
+async function getDashboardSummaryTool({ groupId, args }) {
+  const month =
+    typeof args.month === 'string' && MONTH_REGEX.test(args.month.trim())
+      ? args.month.trim()
+      : new Date().toISOString().slice(0, 7);
+  const summary = await getGroupDashboardSummary({ groupId, month });
+  return {
+    currentMonth: summary.currentMonth,
+    activeMembers: summary.activeMembers,
+    membersWithOutstandingDues: summary.membersWithOutstandingDues,
+    monthlyPerformance: summary.monthlyPerformance,
+    overallFinancials: summary.overallFinancials,
+    recentPayments: (summary.recentPayments || []).slice(0, 10),
+  };
+}
+
+async function getMemberObligationsTool({ groupId, args }) {
+  const stateCode = normalizeStateCode(args.stateCode);
+  if (!stateCode) return { error: 'stateCode is required.' };
+
+  const { data: member } = await supabase
+    .from('members')
+    .select('id')
+    .eq('state_code', stateCode)
+    .maybeSingle();
+  if (!member) return { error: `Member "${stateCode}" not found.` };
+
+  const { data: membership } = await supabase
+    .from('memberships')
+    .select('id')
+    .eq('cds_group_id', groupId)
+    .eq('member_id', member.id)
+    .maybeSingle();
+  if (!membership) return { error: `Member "${stateCode}" does not belong to this CDS group.` };
+
+  const { data: obligations, error } = await supabase
+    .from('payment_obligations')
+    .select(
+      'id, billing_period, due_date, amount_due, amount_waived, dues!inner(name, due_type), payment_allocations(amount_allocated)'
+    )
+    .eq('membership_id', membership.id)
+    .order('billing_period', { ascending: false });
+  if (error) throw error;
+
+  return {
+    stateCode,
+    obligations: (obligations || []).slice(0, clampLimit(args.limit, 50, 100)).map((o) => {
+      const paidKobo = (o.payment_allocations || []).reduce(
+        (sum, a) => sum + toKobo(a.amount_allocated ?? 0),
+        0n
+      );
+      const outstandingKobo =
+        toKobo(o.amount_due) - paidKobo - toKobo(o.amount_waived ?? 0);
+      const status =
+        outstandingKobo <= 0n
+          ? paidKobo === 0n
+            ? 'waived'
+            : 'paid'
+          : paidKobo > 0n
+            ? 'partially_paid'
+            : 'unpaid';
+      return {
+        obligationId: o.id,
+        dueName: o.dues?.name,
+        dueType: o.dues?.due_type,
+        billingPeriod: o.billing_period,
+        dueDate: o.due_date,
+        amountDue: fromKobo(toKobo(o.amount_due)),
+        amountPaid: fromKobo(paidKobo),
+        amountWaived: fromKobo(toKobo(o.amount_waived ?? 0)),
+        outstandingBalance: fromKobo(outstandingKobo < 0n ? 0n : outstandingKobo),
+        status,
+      };
+    }),
+  };
+}
+
+async function getMonthlyDefaultersTool({ groupId, args }) {
+  const month =
+    typeof args.month === 'string' && MONTH_REGEX.test(args.month.trim())
+      ? args.month.trim()
+      : new Date().toISOString().slice(0, 7);
+  return getMonthlyDefaulters({ groupId, month });
+}
+
+async function getConsistentDefaultersTool({ groupId, args }) {
+  const monthsCount = clampLimit(args.months, 3, 6);
+  const endMonth =
+    typeof args.endMonth === 'string' && MONTH_REGEX.test(args.endMonth.trim())
+      ? args.endMonth.trim()
+      : new Date().toISOString().slice(0, 7);
+
+  const [endYear, endMonthNum] = endMonth.split('-').map(Number);
+  const months = [];
+  for (let i = monthsCount - 1; i >= 0; i--) {
+    const d = new Date(Date.UTC(endYear, endMonthNum - 1 - i, 1));
+    months.push(d.toISOString().slice(0, 7));
+  }
+
+  const byStateCode = new Map();
+  for (const month of months) {
+    const { members } = await getMonthlyDefaulters({ groupId, month });
+    for (const member of members || []) {
+      if (!byStateCode.has(member.stateCode)) {
+        byStateCode.set(member.stateCode, {
+          stateCode: member.stateCode,
+          fullName: member.fullName,
+          months: [],
+        });
+      }
+      byStateCode.get(member.stateCode).months.push({
+        month,
+        outstandingBalance: member.outstandingBalance,
+      });
+    }
+  }
+
+  const consistent = [...byStateCode.values()]
+    .filter((m) => m.months.length === months.length)
+    .sort((a, b) => String(a.fullName || '').localeCompare(String(b.fullName || '')));
+
+  return {
+    months,
+    totalConsistentDefaulters: consistent.length,
+    members: consistent,
+  };
+}
+
+async function getTopOutstandingTool({ groupId, args }) {
+  const limit = clampLimit(args.limit, 10, 50);
+
+  const { data: obligations, error } = await supabase
+    .from('payment_obligations')
+    .select(
+      `
+        id,
+        membership_id,
+        billing_period,
+        due_date,
+        amount_due,
+        amount_waived,
+        dues!inner (name, due_type),
+        memberships!inner (cds_group_id, members!inner(state_code, full_name))
+      `
+    )
+    .eq('memberships.cds_group_id', groupId);
+  if (error) throw error;
+
+  const paidByObligation = new Map();
+  const obligationIds = (obligations || []).map((o) => o.id);
+  if (obligationIds.length > 0) {
+    const { data, error: allocError } = await supabase
+      .from('payment_allocations')
+      .select('obligation_id, amount_allocated')
+      .in('obligation_id', obligationIds);
+    if (allocError) throw allocError;
+    for (const item of data || []) {
+      const prev = paidByObligation.get(item.obligation_id) ?? 0n;
+      paidByObligation.set(item.obligation_id, prev + toKobo(item.amount_allocated));
+    }
+  }
+
+  const members = aggregateMonthlyDefaulters(obligations || [], paidByObligation).sort(
+    (a, b) => Number(b.outstandingBalance) - Number(a.outstandingBalance)
+  );
+
+  return {
+    totalMembersWithOutstanding: members.length,
+    members: members.slice(0, limit),
+  };
+}
+
 const TOOL_HANDLERS = {
   list_members: listMembersTool,
   get_member_details: getMemberDetailsTool,
@@ -353,6 +611,16 @@ const TOOL_HANDLERS = {
   get_monthly_dues_members: getMonthlyDuesMembersTool,
   list_custom_dues: listCustomDuesTool,
   get_clearance_list: getClearanceListTool,
+  get_payment_details: getPaymentDetailsTool,
+  list_payments: listPaymentsTool,
+  get_custom_due_details: getCustomDueDetailsTool,
+  get_monthly_due_rate_history: getMonthlyDueRateHistoryTool,
+  get_monthly_performance_trend: getMonthlyPerformanceTrendTool,
+  get_dashboard_summary: getDashboardSummaryTool,
+  get_member_obligations: getMemberObligationsTool,
+  get_monthly_defaulters: getMonthlyDefaultersTool,
+  get_consistent_defaulters: getConsistentDefaultersTool,
+  get_top_outstanding: getTopOutstandingTool,
 };
 
 export async function executeAiChatTool({ groupId, name, args = {} }) {
@@ -482,6 +750,111 @@ export const AI_CHAT_TOOL_DECLARATIONS = [
           description: 'One of: all, upcoming, passed_out, cleared, not_cleared.',
         },
       },
+    },
+  },
+  {
+    name: 'get_payment_details',
+    description:
+      'Get full details of one payment by its payment ID: amount, method, reference, dates, and its allocations to dues.',
+    parameters: {
+      type: 'OBJECT',
+      properties: { paymentId: { type: 'STRING', description: 'The payment record ID.' } },
+      required: ['paymentId'],
+    },
+  },
+  {
+    name: 'list_payments',
+    description:
+      'List payments with filters: state code, payment method, reference fragment, received-date range, and/or only payments with unapplied credit.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        stateCode: { type: 'STRING', description: 'Member state code filter.' },
+        paymentMethod: { type: 'STRING', description: 'bank_transfer, cash, or pos.' },
+        reference: { type: 'STRING', description: 'Reference fragment (case-insensitive).' },
+        startDate: { type: 'STRING', description: 'Received on/after (YYYY-MM-DD).' },
+        endDate: { type: 'STRING', description: 'Received on/before (YYYY-MM-DD).' },
+        hasUnappliedCredit: { type: 'BOOLEAN', description: 'Only payments with unallocated credit.' },
+        limit: { type: 'INTEGER', description: 'Max rows (default 20, max 50).' },
+        page: { type: 'INTEGER', description: 'Page number (default 1).' },
+      },
+    },
+  },
+  {
+    name: 'get_custom_due_details',
+    description:
+      'Get one custom due with its per-member obligations (amount due/paid/waived/outstanding, status), by due ID or exact due name.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        dueId: { type: 'STRING', description: 'Custom due ID.' },
+        dueName: { type: 'STRING', description: 'Exact custom due name.' },
+        limit: { type: 'INTEGER', description: 'Max member rows (default 20, max 50).' },
+      },
+    },
+  },
+  {
+    name: 'get_monthly_due_rate_history',
+    description:
+      'Get the current monthly dues amount and its full rate history (amounts by effective-from date). Read-only.',
+    parameters: { type: 'OBJECT', properties: {} },
+  },
+  {
+    name: 'get_monthly_performance_trend',
+    description:
+      'Get month-by-month monthly dues performance (due/collected/outstanding per billing period) for trend questions.',
+    parameters: { type: 'OBJECT', properties: {} },
+  },
+  {
+    name: 'get_dashboard_summary',
+    description:
+      'Get the dashboard summary for a month: monthly financials/compliance, all-time financials, active member counts, and recent payments.',
+    parameters: {
+      type: 'OBJECT',
+      properties: { month: { type: 'STRING', description: 'YYYY-MM. Defaults to current month.' } },
+    },
+  },
+  {
+    name: 'get_member_obligations',
+    description:
+      'List one member\u2019s obligations WITH obligation IDs (needed to act on specific obligations), per-due amounts and statuses.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        stateCode: { type: 'STRING', description: 'Member state code.' },
+        limit: { type: 'INTEGER', description: 'Max rows (default 50, max 100).' },
+      },
+      required: ['stateCode'],
+    },
+  },
+  {
+    name: 'get_monthly_defaulters',
+    description:
+      'List members with defaulted obligations attributed to a month (monthly dues plus other obligations due that month, summed per member).',
+    parameters: {
+      type: 'OBJECT',
+      properties: { month: { type: 'STRING', description: 'YYYY-MM. Defaults to current month.' } },
+    },
+  },
+  {
+    name: 'get_consistent_defaulters',
+    description:
+      'Find members who defaulted in EVERY one of the last N months (receipts of recurring non-payment). Use for "who has consistently not paid for the last three months".',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        months: { type: 'INTEGER', description: 'How many consecutive months ending at endMonth (default 3, max 6).' },
+        endMonth: { type: 'STRING', description: 'YYYY-MM end of window. Defaults to current month.' },
+      },
+    },
+  },
+  {
+    name: 'get_top_outstanding',
+    description:
+      'Rank members by total outstanding balance across ALL periods/dues (largest first). Use for "who owes the most overall".',
+    parameters: {
+      type: 'OBJECT',
+      properties: { limit: { type: 'INTEGER', description: 'Max rows (default 10, max 50).' } },
     },
   },
 ];

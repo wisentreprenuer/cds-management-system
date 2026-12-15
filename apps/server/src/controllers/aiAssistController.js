@@ -116,24 +116,34 @@ export async function aiAssistRunController(req, res, next) {
 
 export async function aiAssistChatController(req, res, next) {
   try {
+    const {
+      messages,
+      paymentMethod = 'bank_transfer',
+      pendingDraft = null,
+      confirmed = false,
+      recentActions = [],
+    } = req.body || {};
     const { groupId } = req.params;
-    const { messages, paymentMethod = 'bank_transfer' } = req.body || {};
 
-    if (!Array.isArray(messages) || messages.length === 0) {
+    // Confirm mode: execute a previously previewed/drafted task set.
+    const isConfirmMode =
+      confirmed === true && Array.isArray(pendingDraft?.tasks) && pendingDraft.tasks.length > 0;
+
+    if (!isConfirmMode && (!Array.isArray(messages) || messages.length === 0)) {
       return res.status(400).json({
         status: 'error',
         message: 'Provide a non-empty messages array.',
       });
     }
 
-    if (messages.length > 50) {
+    if (Array.isArray(messages) && messages.length > 50) {
       return res.status(400).json({
         status: 'error',
         message: 'Chat history is too long. Start a new chat.',
       });
     }
 
-    for (const message of messages) {
+    for (const message of messages || []) {
       if (
         !message ||
         !['user', 'assistant'].includes(message.role) ||
@@ -157,8 +167,11 @@ export async function aiAssistChatController(req, res, next) {
       groupId,
       role: req.groupAdmin?.role,
       actorId: req.user.id,
-      messages,
+      messages: messages || [],
       paymentMethod,
+      pendingDraft: isConfirmMode || pendingDraft ? pendingDraft : null,
+      confirmed: isConfirmMode,
+      recentActions: Array.isArray(recentActions) ? recentActions.slice(-10) : [],
     });
 
     return res.status(200).json({

@@ -50,6 +50,57 @@ export async function listAllCdsGroups() {
   }));
 }
 
+export const PUBLIC_LOOKUP_WINDOWS = [
+  { key: '24h', label: 'Last 24 hours', hours: 24 },
+  { key: '7d', label: 'Last 7 days', hours: 24 * 7 },
+  { key: '30d', label: 'Last 30 days', hours: 24 * 30 },
+  { key: '60d', label: 'Last 60 days', hours: 24 * 60 },
+  { key: '90d', label: 'Last 90 days', hours: 24 * 90 },
+  { key: '365d', label: 'Last 365 days', hours: 24 * 365 },
+];
+
+async function countLookupEvents(sinceIso = null, successfulOnly = false) {
+  let query = supabase
+    .from('public_lookup_events')
+    .select('id', { count: 'exact', head: true });
+
+  if (sinceIso) query = query.gte('created_at', sinceIso);
+  if (successfulOnly) query = query.eq('lookup_success', true);
+
+  const { count, error } = await query;
+  if (error) throw error;
+  return count ?? 0;
+}
+
+export async function getPublicLookupAnalytics(now = new Date()) {
+  const windows = await Promise.all(
+    PUBLIC_LOOKUP_WINDOWS.map(async (window) => {
+      const since = new Date(now.getTime() - window.hours * 36e5).toISOString();
+      const [count, successfulCount] = await Promise.all([
+        countLookupEvents(since, false),
+        countLookupEvents(since, true),
+      ]);
+      return { key: window.key, label: window.label, count, successfulCount };
+    })
+  );
+
+  const [allTimeCount, allTimeSuccessful] = await Promise.all([
+    countLookupEvents(null, false),
+    countLookupEvents(null, true),
+  ]);
+
+  return {
+    generatedAt: now.toISOString(),
+    windows,
+    allTime: {
+      key: 'all',
+      label: 'All time',
+      count: allTimeCount,
+      successfulCount: allTimeSuccessful,
+    },
+  };
+}
+
 export async function onboardCdsGroup({
   name,
   description,

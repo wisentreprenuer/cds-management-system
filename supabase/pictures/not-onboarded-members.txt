@@ -7,6 +7,9 @@ Notes:
   Full codes below assume AB/26A/xxxx for Batch A pages and
   AB/26B/xxxx for Batch B pages.
 - "Paid" = months ticked in the register.
+- Filtered 2026-12-14 against the Digital Literacy CDS member list:
+  entries already onboarded in the system were removed — only members
+  not yet in the system remain below.
 - Names marked (?) are uncertain handwriting readings.
 - Crossed-out / illegible entries are listed separately at the end.
 
@@ -15,17 +18,13 @@ BATCH A1 2026  (columns: Jul, Aug, Sep, Oct, Nov, Dec)
 ====================================================================
 Agunbiade Abdulrasaq (?) — AB/26A/0022 — Paid: Jul, Aug, Sep, Oct, Nov, Dec (marked Cleared)
 Osi Anthony — AB/26A/0844 — Paid: Jul, Aug, Sep, Oct, Nov, Dec (marked Cleared)
-Nwaka Chizitere Ifeoma — AB/26A/0993 — Paid: none
 
 ====================================================================
 BATCH A2 2026  (columns: Jul, Aug, Sep, Oct, Nov, Dec, Jan, Feb, Mar)
 ====================================================================
 Ekpo Dominic J — AB/26A/2270 — Paid: Jul, Aug
-Okemadu Augusta E — AB/26A/2427 — Paid: Jul, Aug, Sep, Oct, Nov, Dec
 Godswill Promise — AB/26A/2404 — Paid: Jul, Aug, Oct
-Peter Blessing Okon — AB/26A/2448 — Paid: Jul, Aug, Oct
 Uwandneke Chioma — AB/26A/1918 — Paid: Jul, Aug
-Anyogbu Izuchukwu Vincent — AB/26A/2524 — Paid: Jul, Aug, Sep, Oct, Dec
 Abubakar Taofeeq A — AB/26A/2023 (?) — Paid: Jul, Aug, Oct
 Okpara Michael E — AB/26A/3949 — Paid: Jul, Aug, Sep, Oct
 Mgbonyechi Chiamaka — AB/26A/2827 — Paid: Jul, Aug, Sep, Oct
@@ -40,19 +39,14 @@ BATCH B1 2026  (columns: Aug, Sep, Oct, Nov, Dec, Jan, Feb, Mar, Apr, May)
 ====================================================================
 Oghoto Livinus (?) — AB/26B/0822 — Paid: Aug, Sep
 Mokpan Favour — AB/26B/0958 — Paid: none
-Lasisi Joshua — AB/26B/0071 — Paid: Aug, Sep, Oct
 John Happiness — AB/26B/0587 — Paid: Sep (faint tick)
 Nupe Imomotime — AB/26B/1405 — Paid: none
-Oguama Constance — AB/26B/1424 — Paid: none
 
 ====================================================================
 BATCH B2 2026  (columns: Oct, Nov, Dec, Jan, Feb, Mar, Apr, May, Jun, Jul, Aug)
 ====================================================================
 Agumen Gabriel (?) — AB/26B/2163 — Paid: none
-Endiong Akpan — AB/26B/3622 — Paid: none
 Enyinda Ebechie (?) — AB/26B/3655 — Paid: Oct, Nov
-Gbong Frank — AB/26B/2220 — Paid: none
-Ojowobo Cletus (?) — AB/26B/2663 — Paid: none
 Peter Rose — AB/26B/2692 — Paid: none
 Brigit Agbor — AB/26B/3502 — Paid: Oct, Nov
 Raphael Shirbee (?) — AB/26B/1934 — Paid: none

@@ -8,7 +8,7 @@ const PUBLIC_NAV_LINKS = [
   { href: '#/login', label: 'Admin Login' },
 ];
 
-export function renderPublicHeader({ activeRoute = '#/', variant = 'glass' } = {}) {
+export function renderPublicHeader({ activeRoute = '#/', variant = 'glass', className = '' } = {}) {
   const isGlass = variant === 'glass';
   const barClasses = isGlass
     ? 'border border-white/20 bg-white/10 text-white backdrop-blur-md shadow-lg shadow-slate-950/20'
@@ -28,7 +28,7 @@ export function renderPublicHeader({ activeRoute = '#/', variant = 'glass' } = {
     : 'rounded-xl bg-teal-700 px-4 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 transition shadow-sm';
 
   return `
-    <header class="relative z-30 w-full lg:w-[50vw] lg:mx-auto">
+    <header class="relative z-30 w-full lg:w-[50vw] lg:mx-auto ${className}">
       <div class="flex items-center justify-between rounded-2xl px-4 py-2.5 ${barClasses}">
         <a href="#/" class="inline-flex items-center min-w-0">
           <span class="truncate text-sm font-bold tracking-wide">CDS Report</span>
